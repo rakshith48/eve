@@ -231,15 +231,21 @@ function createCommandInbox(
 ): SessionCommandInbox {
   const queue = [...values];
   return {
+    claimAuthorization: vi.fn(),
     claimStable: vi.fn(),
     consumeNext: vi.fn(),
+    hasReadyAuthorization: vi.fn(() => false),
     next: vi.fn(() => {
       const value = queue.shift();
       return value === undefined
         ? new Promise<IteratorResult<SessionInboxPayload>>(() => {})
         : Promise.resolve({ done: false, value });
     }),
+    nextWithSource: vi.fn(() =>
+      Promise.reject(new Error("nextWithSource is not modeled by this test inbox.")),
+    ),
     rekeyContinuation: vi.fn(),
+    setAuthorizationWindow: vi.fn(),
     ...overrides,
   };
 }

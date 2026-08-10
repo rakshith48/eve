@@ -446,8 +446,8 @@ function createPendingBashApprovalSession(): HarnessSession {
         display: "confirmation",
         kind: "tool-approval",
         options: [
-          { id: "approve", label: "Yes" },
-          { id: "deny", label: "No" },
+          { id: "approve", label: "Approve" },
+          { id: "cancel", label: "Cancel" },
         ],
         prompt: "Approve tool call: bash",
         requestId: "approval-1",
@@ -497,8 +497,8 @@ function createPendingProtectedActionApprovalSession(): HarnessSession {
         display: "confirmation",
         kind: "tool-approval",
         options: [
-          { id: "approve", label: "Yes" },
-          { id: "deny", label: "No" },
+          { id: "approve", label: "Approve" },
+          { id: "cancel", label: "Cancel" },
         ],
         prompt: "Approve tool call: protected_action",
         requestId: "approval-1",
@@ -2628,8 +2628,8 @@ describe("createToolLoopHarness", () => {
             display: "confirmation",
             kind: "tool-approval",
             options: [
-              { id: "approve", label: "Yes" },
-              { id: "deny", label: "No" },
+              { id: "approve", label: "Approve" },
+              { id: "cancel", label: "Cancel" },
             ],
             prompt: "Approve tool call: bash",
             requestId: "approval-1",
@@ -5325,6 +5325,7 @@ describe("createToolLoopHarness", () => {
     function createAuthSignals() {
       const full = requestAuthorization([
         {
+          attemptId: "attempt-protected-action",
           name: "protected_action",
           challenge: {
             url: "https://idp.example/auth",
@@ -5332,6 +5333,7 @@ describe("createToolLoopHarness", () => {
             userCode: "GFI-QLM",
           },
           hookUrl: "https://app.example/callback",
+          principal: { type: "app" },
           resume: { nonce: "n1" },
         },
       ]);
@@ -6968,8 +6970,8 @@ describe("createToolLoopHarness", () => {
             display: "confirmation",
             kind: "tool-approval",
             options: [
-              { id: "approve", label: "Yes" },
-              { id: "deny", label: "No" },
+              { id: "approve", label: "Approve" },
+              { id: "cancel", label: "Cancel" },
             ],
             prompt: "Approve tool call: bash",
             requestId: "approval-1",
@@ -7156,8 +7158,8 @@ describe("createToolLoopHarness", () => {
           display: "confirmation",
           kind: "tool-approval",
           options: [
-            { id: "approve", label: "Yes" },
-            { id: "deny", label: "No" },
+            { id: "approve", label: "Approve" },
+            { id: "cancel", label: "Cancel" },
           ],
           prompt: "Approve tool call: bash",
           requestId: "approval-1",
@@ -7214,7 +7216,7 @@ describe("createToolLoopHarness", () => {
     expect(hasDeferredStepInput(firstResult.session)).toBe(true);
 
     const deniedResult = await createToolLoopHarness(config)(firstResult.session, {
-      inputResponses: [{ requestId: "approval-1", optionId: "deny" }],
+      inputResponses: [{ requestId: "approval-1", optionId: "cancel" }],
     });
 
     expect(typeof deniedResult.next).toBe("function");
@@ -7321,8 +7323,8 @@ describe("createToolLoopHarness", () => {
           display: "confirmation",
           kind: "tool-approval",
           options: [
-            { id: "approve", label: "Yes" },
-            { id: "deny", label: "No" },
+            { id: "approve", label: "Approve" },
+            { id: "cancel", label: "Cancel" },
           ],
           prompt: "Approve tool call: guarded_echo",
           requestId: "approval-1",
@@ -7569,8 +7571,8 @@ describe("createToolLoopHarness", () => {
           display: "confirmation",
           kind: "tool-approval",
           options: [
-            { id: "approve", label: "Yes" },
-            { id: "deny", label: "No" },
+            { id: "approve", label: "Approve" },
+            { id: "cancel", label: "Cancel" },
           ],
           prompt: "Approve tool call: bash",
           requestId: "approval-1",
@@ -7629,7 +7631,7 @@ describe("createToolLoopHarness", () => {
 
     // Step 2: user denies the approval; the deferred message is NOT in this call.
     const deniedResult = await createToolLoopHarness(config)(firstResult.session, {
-      inputResponses: [{ requestId: "approval-1", optionId: "deny" }],
+      inputResponses: [{ requestId: "approval-1", optionId: "cancel" }],
     });
     expect(typeof deniedResult.next).toBe("function");
     const step2Last = generateCalls[0]?.at(-1);
@@ -9460,7 +9462,7 @@ describe("createToolLoopHarness", () => {
       expect(result.session.state?.["eve.harness.turnTrace"]).toBeUndefined();
     });
 
-    it("continuation step restores parent trace context from session state", async () => {
+    it("continuation step restores the persisted parent as a remote trace context", async () => {
       // Step 1: tool call → continues
       setupMockAgent({
         finishReason: "tool-calls",
@@ -9518,6 +9520,7 @@ describe("createToolLoopHarness", () => {
 
       // Verify the stored span context was restored
       expect(wrapSpy).toHaveBeenCalledWith({
+        isRemote: true,
         traceId: storedTrace.traceId,
         spanId: storedTrace.spanId,
         traceFlags: storedTrace.traceFlags,
