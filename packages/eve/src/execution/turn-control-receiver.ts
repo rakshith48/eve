@@ -6,9 +6,14 @@ import type { TurnControlPayload } from "#execution/turn-control-protocol.js";
 import { forwardTurnDeliveryStep } from "#execution/forward-turn-delivery-step.js";
 import { closeHookIterator, disposeHook } from "#execution/hook-ownership.js";
 import type { NextDriverAction } from "#execution/next-driver-action.js";
-import type { SessionCommandInbox, SessionInboxPayload } from "#execution/session-command-inbox.js";
-import { sendCommandToDelivery } from "#execution/session-command-wire.js";
+import type { SessionCommandInbox } from "#execution/session-command-inbox.js";
 import { turnCancellationHookToken } from "#execution/turn-cancellation-token.js";
+import { reportDroppedWirePayloadStep } from "#execution/report-dropped-wire-payload-step.js";
+import {
+  decodeSessionInbox,
+  SessionInboxWireError,
+  type DecodedSessionInbox,
+} from "#execution/wire/session-inbox-wire.js";
 import { rebuildSerializableError } from "#execution/workflow-errors.js";
 
 type DeliveryRequest = Extract<TurnControlPayload, { readonly kind: "turn-delivery-request" }>;
@@ -70,14 +75,10 @@ export class TurnControlReceiver {
   }
 
   private async handleSessionCommand(
-    command: SessionInboxPayload,
+    command: DecodedSessionInbox,
   ): Promise<TurnDriverAction | undefined> {
     if (command.kind === "deliver") {
       this.bufferedDeliveries.push(command);
-      return undefined;
-    }
-    if (command.kind === "send") {
-      this.bufferedDeliveries.push(sendCommandToDelivery(command));
       return undefined;
     }
     if (command.kind === "clear" || command.kind === "compact") {
@@ -124,7 +125,7 @@ export class TurnControlReceiver {
   }
 
   private async nextControlOrCommand(): Promise<
-    | { readonly command: SessionInboxPayload; readonly kind: "command" }
+    | { readonly command: DecodedSessionInbox; readonly kind: "command" }
     | { readonly kind: "control"; readonly payload: TurnControlPayload }
   > {
     const winner = await Promise.race([
@@ -137,7 +138,14 @@ export class TurnControlReceiver {
         throw new Error("Session command inbox closed before the active turn settled.");
       }
       this.commandInbox.consumeNext();
-      return { command: winner.value.value, kind: "command" };
+      try {
+        return { command: decodeSessionInbox(winner.value.value), kind: "command" };
+      } catch (error) {
+        if (!(error instanceof SessionInboxWireError)) throw error;
+        // Drop loudly and keep servicing the turn; see decodeSessionInbox.
+        await reportDroppedWirePayloadStep({ detail: error.message, family: "session-inbox" });
+        return await this.nextControlOrCommand();
+      }
     }
 
     this.consumeControl();
@@ -197,15 +205,20 @@ export class TurnControlReceiver {
       }
 
       this.commandInbox.consumeNext();
-      if (winner.value.value.kind === "deliver") {
-        delivery = winner.value.value;
+      let decoded: DecodedSessionInbox;
+      try {
+        decoded = decodeSessionInbox(winner.value.value);
+      } catch (error) {
+        if (!(error instanceof SessionInboxWireError)) throw error;
+        // Drop loudly and keep servicing the request; see decodeSessionInbox.
+        await reportDroppedWirePayloadStep({ detail: error.message, family: "session-inbox" });
         continue;
       }
-      if (winner.value.value.kind === "send") {
-        delivery = sendCommandToDelivery(winner.value.value);
+      if (decoded.kind === "deliver") {
+        delivery = decoded;
         continue;
       }
-      const terminal = await this.handleSessionCommand(winner.value.value);
+      const terminal = await this.handleSessionCommand(decoded);
       if (terminal !== undefined) return terminal;
     }
 

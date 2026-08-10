@@ -2,7 +2,12 @@ import type { DeliverHookPayload, DeliverPayload } from "#channel/types.js";
 import type { DurableSessionState } from "#execution/durable-session-store.js";
 import { routeDeliverToChildren } from "#execution/route-child-delivery.js";
 import type { SessionCommandInbox } from "#execution/session-command-inbox.js";
-import { sendCommandToDelivery } from "#execution/session-command-wire.js";
+import { reportDroppedWirePayloadStep } from "#execution/report-dropped-wire-payload-step.js";
+import {
+  decodeSessionInbox,
+  SessionInboxWireError,
+  type DecodedSessionInbox,
+} from "#execution/wire/session-inbox-wire.js";
 import { coalesceDeliveries } from "#harness/messages.js";
 
 type NextSessionAction =
@@ -104,27 +109,30 @@ async function waitForNextSessionAction(input: {
       return { delivery: null, kind: "delivery" };
     }
 
-    if (first.value.kind === "session-timeout") {
-      return { kind: "expired" };
-    }
-
-    if (
-      first.value.kind === "clear" ||
-      first.value.kind === "compact" ||
-      first.value.kind === "reset"
-    ) {
-      return { kind: first.value.kind };
-    }
-
-    if (first.value.kind === "cancel") {
+    let decoded: DecodedSessionInbox;
+    try {
+      decoded = decodeSessionInbox(first.value);
+    } catch (error) {
+      if (!(error instanceof SessionInboxWireError)) throw error;
+      // A lost delivery with an operator-visible signal is the designed
+      // failure; reinterpreting an unknown payload is the bug. Stay parked.
+      await reportDroppedWirePayloadStep({ detail: error.message, family: "session-inbox" });
       continue;
     }
 
-    if (first.value.kind === "deliver") {
-      return { delivery: first.value, kind: "delivery" };
+    if (decoded.kind === "session-timeout") {
+      return { kind: "expired" };
     }
 
-    return { delivery: sendCommandToDelivery(first.value), kind: "delivery" };
+    if (decoded.kind === "clear" || decoded.kind === "compact" || decoded.kind === "reset") {
+      return { kind: decoded.kind };
+    }
+
+    if (decoded.kind === "cancel") {
+      continue;
+    }
+
+    return { delivery: decoded, kind: "delivery" };
   }
 }
 

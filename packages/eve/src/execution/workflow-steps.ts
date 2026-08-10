@@ -28,7 +28,7 @@ import { preserveSerializedAgentTraceState } from "#tracing/agent-trace-context-
 import { readTurnSleepDurationMs } from "#harness/turn-sleep.js";
 import { isTurnCancellation, throwIfTurnAborted } from "#harness/turn-cancellation.js";
 import { setChannelContext } from "#execution/channel-context.js";
-import { sendCommandToDelivery } from "#execution/session-command-wire.js";
+import { encodeSessionCommand } from "#execution/wire/session-inbox-wire.js";
 import { hasPendingInputBatch } from "#harness/input-requests.js";
 import { coalesceTurnInputs } from "#harness/messages.js";
 import {
@@ -651,7 +651,7 @@ export async function routeProxiedDeliverStep(input: {
     // must cross this hook in the same durable envelope as channel sends.
     await resumeHook(
       forChild.childContinuationToken,
-      sendCommandToDelivery({ auth: input.auth, kind: "send", payload: forChild.payload }),
+      encodeSessionCommand({ auth: input.auth, kind: "send", payload: forChild.payload }),
     );
   }
 
