@@ -13,12 +13,14 @@ allowBuilds:
   "@parcel/watcher": false
   bufferutil: false
   cbor-extract: true
+  cpu-features: false
   esbuild: true
   node-liblzma: false
   phase: false
   protobufjs: true
   sharp: true
   simple-git-hooks: true
+  ssh2: false
   unrs-resolver: true
   vue-demi: false
   webgpu: true
