@@ -34,16 +34,29 @@ export async function dispatchWorkflowRuntimeActionsStep(input: {
   readonly sessionState: DurableSessionState;
 }): Promise<{
   readonly results: readonly RuntimeSubagentResult[];
+  readonly serializedContext?: Record<string, unknown>;
   readonly sessionState: DurableSessionState;
 }> {
   "use step";
 
   const durableSession = await readDurableSession(input.sessionState);
   const pending = getPendingWorkflowInterrupt(durableSession.state);
-  if (pending === undefined) return { results: [], sessionState: input.sessionState };
+  if (pending === undefined) {
+    return {
+      results: [],
+      serializedContext: input.serializedContext,
+      sessionState: input.sessionState,
+    };
+  }
 
   const actions = buildRuntimeActionsFromWorkflowInterrupt(pending.interrupt);
-  if (actions.length === 0) return { results: [], sessionState: input.sessionState };
+  if (actions.length === 0) {
+    return {
+      results: [],
+      serializedContext: input.serializedContext,
+      sessionState: input.sessionState,
+    };
+  }
 
   const ctx = await deserializeContext(input.serializedContext);
   const bundle = ctx.require(BundleKey);
@@ -68,7 +81,11 @@ export async function dispatchWorkflowRuntimeActionsStep(input: {
   });
 
   if (plan.allowed.length === 0) {
-    return { results: blockedResults, sessionState: input.sessionState };
+    return {
+      results: blockedResults,
+      serializedContext: input.serializedContext,
+      sessionState: input.sessionState,
+    };
   }
 
   const session = hydrateDurableSession({
@@ -100,6 +117,7 @@ export async function dispatchWorkflowRuntimeActionsStep(input: {
 
   return {
     results: [...dispatched.results, ...blockedResults],
+    serializedContext: dispatched.serializedContext,
     sessionState: dispatched.sessionState,
   };
 }

@@ -11,13 +11,14 @@ import {
   CapabilitiesKey,
   ChannelInstrumentationKey,
   InitiatorAuthKey,
+  WorkGraphKey,
 } from "#context/keys.js";
 import {
   BundleKey,
   ChannelKey,
   type CompiledBundle,
 } from "#runtime/sessions/runtime-context-keys.js";
-import { deserializeContext } from "#context/serialize.js";
+import { deserializeContext, serializeContext } from "#context/serialize.js";
 import {
   dispatchToAgentHandle,
   isAgentHandleAction,
@@ -75,6 +76,7 @@ import { resolveSubagentDepth } from "#harness/subagent-depth.js";
 import { getDynamicSubagentSelection } from "#context/dynamic-subagent-lifecycle.js";
 import { resolveEffectiveAgentRuntime } from "#execution/effective-agent-config.js";
 import { activeTurnId } from "#harness/active-turn-id.js";
+import { reduceWorkGraph } from "#harness/work-graph.js";
 
 const log = createLogger("execution.dispatch-runtime-actions");
 
@@ -124,6 +126,7 @@ export async function dispatchRuntimeActionsStep(input: {
   readonly sessionState: DurableSessionState;
 }): Promise<{
   readonly results: readonly RuntimeSubagentResult[];
+  readonly serializedContext?: Record<string, unknown>;
   readonly sessionState: DurableSessionState;
 }> {
   "use step";
@@ -132,7 +135,11 @@ export async function dispatchRuntimeActionsStep(input: {
   const batch = getPendingRuntimeActionBatch(durableSession.state);
 
   if (batch === undefined || batch.actions.length === 0) {
-    return { results: [], sessionState: input.sessionState };
+    return {
+      results: [],
+      serializedContext: input.serializedContext,
+      sessionState: input.sessionState,
+    };
   }
 
   const parentTurnId = batch.event.turnId || activeTurnId(input.sessionState.emissionState);
@@ -235,22 +242,20 @@ export async function dispatchRuntimeActionsStep(input: {
       // escape the loop, because a durable-step retry would re-dispatch the
       // children that already started.
       try {
-        const parentEvent = await callAdapterEventHandler(
-          adapter,
-          createSubagentCalledEvent({
-            callId: outcome.callId,
-            childSessionId: outcome.address.sessionId,
-            name: outcome.name,
-            remote:
-              outcome.address.kind === "agent/remote" ? { url: outcome.address.url } : undefined,
-            sequence: batchEvent.sequence,
-            sessionId: session.sessionId,
-            toolName: outcome.toolName,
-            turnId: parentTurnId,
-            workflowId: workflowEntryReference.workflowId,
-          }),
-          adapterCtx,
-        );
+        const childCalled = createSubagentCalledEvent({
+          callId: outcome.callId,
+          childSessionId: outcome.address.sessionId,
+          name: outcome.name,
+          remote:
+            outcome.address.kind === "agent/remote" ? { url: outcome.address.url } : undefined,
+          sequence: batchEvent.sequence,
+          sessionId: session.sessionId,
+          toolName: outcome.toolName,
+          turnId: parentTurnId,
+          workflowId: workflowEntryReference.workflowId,
+        });
+        ctx.set(WorkGraphKey, reduceWorkGraph(ctx.get(WorkGraphKey), childCalled));
+        const parentEvent = await callAdapterEventHandler(adapter, childCalled, adapterCtx);
         await writer.write(encodeMessageStreamEvent(stampMessageStreamEvent(parentEvent)));
       } catch (error) {
         logError(log, "subagent.called emission failed", error, {
@@ -269,8 +274,10 @@ export async function dispatchRuntimeActionsStep(input: {
       ? input.sessionState
       : createDurableSessionState({ session: nextSession });
 
+  const work = ctx.get(WorkGraphKey);
   return {
     results,
+    serializedContext: work !== undefined && work.revision > 0 ? serializeContext(ctx) : undefined,
     sessionState: nextState,
   };
 }
