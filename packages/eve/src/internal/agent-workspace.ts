@@ -80,11 +80,11 @@ export async function resolveAgentWorkspace(
   return { members, root: workspaceRoot };
 }
 
-/** Load a collection that the caller has already identified as collection-shaped. */
-export async function loadAgentCollection(root: string): Promise<AgentCollection> {
-  const collection = await resolveAgentCollection(root);
-  if (collection === undefined) {
-    throw new Error("An eve agent collection requires an agents/ directory.");
+/** Load a workspace that the caller has already identified as workspace-shaped. */
+export async function loadAgentWorkspace(root: string): Promise<AgentWorkspace> {
+  const workspace = await resolveAgentWorkspace(root);
+  if (workspace === undefined) {
+    throw new Error("An eve agent workspace requires an agents/ directory.");
   }
-  return collection;
+  return workspace;
 }
