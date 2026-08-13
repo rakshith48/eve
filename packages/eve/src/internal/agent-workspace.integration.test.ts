@@ -59,10 +59,24 @@ describe("resolveAgentWorkspace", () => {
     await expect(resolveAgentWorkspace(root)).rejects.toThrow(/Move flat authored files/);
   });
 
-  it("rejects child packages", async () => {
+  it("allows child packages claimed by the root workspace", async () => {
+    const root = await createWorkspace();
+    await writeFile(join(root, "pnpm-workspace.yaml"), 'packages:\n  - "agents/*"\n');
+    const packageJsonPath = join(root, "agents", "support", "package.json");
+    await writeFile(packageJsonPath, "{}\n");
+
+    await expect(resolveAgentWorkspace(root)).resolves.toMatchObject({
+      members: [{ name: "research" }, { name: "support", packageJsonPath }],
+    });
+  });
+
+  it("rejects child packages outside the root workspace", async () => {
     const root = await createWorkspace();
     await writeFile(join(root, "agents", "support", "package.json"), "{}\n");
-    await expect(resolveAgentWorkspace(root)).rejects.toThrow(/package.json.*not supported/);
+
+    await expect(resolveAgentWorkspace(root)).rejects.toThrow(
+      /not a member of the root pnpm workspace/,
+    );
   });
 
   it("keeps nested named agents discoverable without child package files", async () => {

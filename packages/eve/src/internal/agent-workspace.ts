@@ -3,12 +3,15 @@ import { join, resolve } from "node:path";
 import { createDiskProjectSource, type ProjectSource } from "#discover/project-source.js";
 import { assertValidPublicAgentName } from "#internal/agent-name.js";
 import { parseJsonObject } from "#shared/json.js";
+import { detectPackageManager } from "#setup/package-manager.js";
+import { packageManagerWorkspaceClaimsProject } from "#setup/scaffold/workspace-root.js";
 
 const AGENTS_DIRECTORY = "agents";
 
 export interface AgentWorkspaceMember {
   readonly appRoot: string;
   readonly name: string;
+  readonly packageJsonPath?: string;
 }
 
 export interface AgentWorkspace {
@@ -55,6 +58,8 @@ export async function resolveAgentWorkspace(
     throw new Error("The agents/ workspace must contain at least one direct child agent.");
   }
 
+  const packageManager =
+    source.kind === "disk" ? await detectPackageManager(workspaceRoot) : undefined;
   const members: AgentWorkspaceMember[] = [];
   for (const entry of directories) {
     assertValidPublicAgentName(entry.name, "Agent workspace member");
@@ -68,13 +73,24 @@ export async function resolveAgentWorkspace(
         `${join(AGENTS_DIRECTORY, entry.name)} is not a workspace agent: expected ${join(AGENTS_DIRECTORY, entry.name, "agent")}/.${flatHint}`,
       );
     }
-    if ((await source.stat(join(appRoot, "package.json"))) === "file") {
+    const packageJsonPath = join(appRoot, "package.json");
+    const hasPackageJson = (await source.stat(packageJsonPath)) === "file";
+    if (
+      source.kind === "disk" &&
+      hasPackageJson &&
+      !packageManagerWorkspaceClaimsProject(packageManager!.kind, workspaceRoot, appRoot)
+    ) {
       throw new Error(
-        `${join(AGENTS_DIRECTORY, entry.name, "package.json")} is not supported in an eve agent workspace. Define dependencies and build scripts at the workspace root.`,
+        `${join(AGENTS_DIRECTORY, entry.name, "package.json")} defines a child package that is not a member of the root ${packageManager!.kind} workspace. Add agents/* to the workspace configuration.`,
       );
     }
 
-    members.push({ appRoot, name: entry.name });
+    const member: { appRoot: string; name: string; packageJsonPath?: string } = {
+      appRoot,
+      name: entry.name,
+    };
+    if (hasPackageJson) member.packageJsonPath = packageJsonPath;
+    members.push(member);
   }
 
   return { members, root: workspaceRoot };
