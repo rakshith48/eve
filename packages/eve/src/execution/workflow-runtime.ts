@@ -55,6 +55,7 @@ import type { DynamicSubagentAgentConfig } from "#runtime/subagents/dynamic-agen
 const WORKFLOW_ENTRY_NAME = "workflowEntry";
 const TURN_WORKFLOW_NAME = "turnWorkflow";
 const SESSION_TIMEOUT_WORKFLOW_NAME = "sessionTimeoutWorkflow";
+const LOCAL_SUBAGENT_WORK_MONITOR_WORKFLOW_NAME = "localSubagentWorkMonitorWorkflow";
 const EVE_PACKAGE_INFO = resolveInstalledPackageInfo();
 const COMMAND_HOOK_READY_TIMEOUT_MS = 30_000;
 
@@ -75,6 +76,7 @@ export const STABLE_WORKFLOW_NAMES: ReadonlySet<string> = new Set([
   WORKFLOW_ENTRY_NAME,
   TURN_WORKFLOW_NAME,
   SESSION_TIMEOUT_WORKFLOW_NAME,
+  LOCAL_SUBAGENT_WORK_MONITOR_WORKFLOW_NAME,
 ]);
 
 const STABLE_ID_BASE = EVE_PACKAGE_INFO.name;
@@ -109,6 +111,11 @@ export const turnWorkflowReference = {
 /** Stable workflow reference for session deadline timers. */
 export const sessionTimeoutWorkflowReference = {
   workflowId: `workflow//${STABLE_ID_BASE}//${SESSION_TIMEOUT_WORKFLOW_NAME}`,
+};
+
+/** Stable workflow reference for local subagent work monitoring. */
+export const localSubagentWorkMonitorWorkflowReference = {
+  workflowId: `workflow//${STABLE_ID_BASE}//${LOCAL_SUBAGENT_WORK_MONITOR_WORKFLOW_NAME}`,
 };
 
 /**
