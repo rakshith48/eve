@@ -166,7 +166,7 @@ async function runTurnOwnedWorkflow(input: TurnWorkflowInput): Promise<void> {
         await cursor.adopt(dispatchResult);
         await startLocalSubagentWorkMonitorStep({
           serializedContext: cursor.serializedContext,
-          sessionState: cursor.sessionState,
+          sessionState: dispatchResult.sessionState,
         });
 
         const results = await waitForRuntimeActionResults({
