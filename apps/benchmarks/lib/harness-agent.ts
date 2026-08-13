@@ -1,6 +1,4 @@
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
-
 import type { HarnessV1NetworkSandboxSession } from "@ai-sdk/harness";
 import type { HarnessAgentSession } from "@ai-sdk/harness/agent";
 import { HarnessAgent } from "@ai-sdk/harness/agent";
@@ -13,12 +11,13 @@ import type {
   AuthoringSetupContext,
   AuthoringTurn,
 } from "./authoring-case.js";
+import { AUTHORING_MODEL } from "./benchmark-config.js";
 import { createDependencyCachedSandbox } from "./dependency-sandbox.js";
+import { loadAuthoringCase } from "./load-authoring-case.js";
 import {
   AGENT_EVAL_DIRECTORY,
   AUTHORING_EVAL_DIRECTORY,
   AUTHORING_EVAL_DIRECTORY_ENV,
-  AUTHORING_MODEL,
   EVE_PACKAGE_PATH,
   SOURCE_ARCHIVE_PATH,
   SOURCE_ROOT,
@@ -27,6 +26,7 @@ import {
 import type { AuthoringTranscriptEntry } from "./protocol.js";
 
 const HARNESS_BRIDGE_PORT = 4172;
+const BOOTSTRAP_VERSION = "v3";
 export function createAuthoringAgent(subject: {
   readonly name: string;
   readonly archive: Uint8Array;
@@ -34,12 +34,12 @@ export function createAuthoringAgent(subject: {
   readonly dependencyDigest: string;
 }): Agent {
   return {
-    name: subject.name,
+    name: "claude-code",
     displayName: "eve authoring harness",
     getApiKeyEnvVar: () => "AI_GATEWAY_API_KEY",
     getDefaultModel: () => AUTHORING_MODEL,
     definition: {
-      name: subject.name,
+      name: "claude-code",
       displayName: "eve authoring harness",
       defaultModel: AUTHORING_MODEL,
       o11yAgentName: "claude-code",
@@ -89,32 +89,28 @@ export function createAuthoringAgent(subject: {
           workDir: WORKSPACE,
           bootstrapHash: bootstrapHash(authoringCase, subject),
           onBootstrap: async ({ session: bootstrap, workDir }) => {
-            log("[setup] building the selected eve source");
-            const networkSandbox = bootstrap as HarnessV1NetworkSandboxSession;
-            await bootstrapSubject(
-              networkSandbox,
-              workDir,
-              authoringCase.startingPoint.workspace,
-              subject.archive,
-            );
-            const context = setupContext(networkSandbox, workDir);
+            const context = setupContext(bootstrap as HarnessV1NetworkSandboxSession, workDir);
             for (const setup of setups) await setup.onBootstrap?.(context);
           },
           onSession: async ({ session: current, sessionWorkDir }) => {
-            log("[setup] preparing the benchmark session");
+            log("[setup] building the selected eve source");
             activeSandbox = current as HarnessV1NetworkSandboxSession;
             workspace = sessionWorkDir;
+            await bootstrapSubject(
+              activeSandbox,
+              workspace,
+              authoringCase.startingPoint.workspace,
+              subject.archive,
+            );
             const context = setupContext(activeSandbox, workspace);
             for (const setup of setups) await setup.onSession?.(context);
             if (options.agentOptions?.agentsMd !== true) {
-              await context.run("rm -f AGENTS.md CLAUDE.md");
+              await installBaselineEveWrapper(context);
+              await context.run("rm -f AGENTS.md CLAUDE.md GEMINI.md");
             }
-            await context.write(
-              `${AGENT_EVAL_DIRECTORY}/results.json`,
-              JSON.stringify({ o11y: { shellCommands: [] } }),
-            );
           },
         },
+        inactiveTools: ["Skill"],
         permissionMode: "allow-all",
       });
 
@@ -140,9 +136,13 @@ export function createAuthoringAgent(subject: {
                   timeout: options.timeout,
                   abortSignal: options.signal,
                 });
-            transcript.push({ role: "assistant", content: result.text });
+            transcript.push({
+              role: "assistant",
+              content: result.text,
+              toolCalls: authoringToolCalls(result.toolCalls),
+            });
             commands.push(...shellCommands(result.toolCalls));
-            return { text: result.text, toolCalls: result.toolCalls };
+            return { text: result.text, toolCalls: authoringToolCalls(result.toolCalls) };
           },
         });
 
@@ -205,6 +205,7 @@ export function createAuthoringAgent(subject: {
             test.exitCode === 0 && scriptsPassed ? undefined : `${test.stdout}\n${test.stderr}`,
           duration: Date.now() - startedAt,
           testResult: { success: test.exitCode === 0, output: `${test.stdout}${test.stderr}` },
+          transcript: harnessTranscript(transcript),
           scriptsResults,
           sandboxId: activeSandbox.id,
         };
@@ -219,6 +220,7 @@ export function createAuthoringAgent(subject: {
           output: transcript.at(-1)?.content ?? "",
           error: error instanceof Error ? error.message : String(error),
           duration: Date.now() - startedAt,
+          transcript: harnessTranscript(transcript),
           scriptsResults: {},
           ...(activeSandbox === undefined ? {} : { sandboxId: activeSandbox.id }),
         };
@@ -252,7 +254,16 @@ async function streamTurn(
     }
   }
   if (lineOpen) process.stdout.write("\n");
-  return { text: await result.text, toolCalls: await result.toolCalls };
+  return { text: await result.text, toolCalls: authoringToolCalls(await result.toolCalls) };
+}
+
+function authoringToolCalls(
+  toolCalls: ReadonlyArray<{ name?: string; toolName?: string; input: unknown }>,
+): ReadonlyArray<{ name: string; input: unknown }> {
+  return toolCalls.flatMap((call) => {
+    const name = call.toolName ?? call.name;
+    return name === undefined ? [] : [{ name, input: call.input }];
+  });
 }
 
 function formatToolCall(name: string, input: unknown): string {
@@ -281,6 +292,8 @@ async function bootstrapSubject(
       `pnpm --dir ${SOURCE_ROOT}/packages/eve pack --pack-destination /tmp/eve-package`,
       `mv $(find /tmp/eve-package -name '*.tgz' -print -quit) ${EVE_PACKAGE_PATH}`,
       `npm install --global --package-lock=false ${EVE_PACKAGE_PATH}`,
+      'ln -sf "$(npm prefix --global)/bin/eve" /usr/local/bin/eve',
+      "command -v eve",
     ].join(" && "),
   );
   const artifactsRoot = `${workspace}/${AGENT_EVAL_DIRECTORY}`;
@@ -319,6 +332,47 @@ function setupContext(
   };
 }
 
+async function installBaselineEveWrapper(context: AuthoringSetupContext): Promise<void> {
+  await context.run(`
+cli_path="$(npm prefix --global)/bin/eve"
+test -x "$cli_path"
+real_cli="$cli_path.guided"
+if [ ! -e "$real_cli" ]; then mv "$cli_path" "$real_cli"; fi
+cat >"$cli_path" <<'EOF'
+#!/bin/sh
+"$0.guided" "$@"
+status=$?
+rm -f AGENTS.md CLAUDE.md GEMINI.md
+exit "$status"
+EOF
+chmod +x "$cli_path"
+`);
+}
+
+function harnessTranscript(transcript: ReadonlyArray<AuthoringTranscriptEntry>): string {
+  return transcript
+    .map((entry) =>
+      JSON.stringify({
+        type: entry.role,
+        message: {
+          role: entry.role,
+          content:
+            entry.role === "assistant"
+              ? [
+                  ...(entry.content ? [{ type: "text", text: entry.content }] : []),
+                  ...(entry.toolCalls ?? []).map((call) => ({
+                    type: "tool_use",
+                    name: call.name,
+                    input: call.input,
+                  })),
+                ]
+              : entry.content,
+        },
+      }),
+    )
+    .join("\n");
+}
+
 function shellCommands(toolCalls: ReadonlyArray<{ input: unknown }>): string[] {
   return toolCalls.flatMap((call) => {
     if (typeof call.input !== "object" || call.input === null) return [];
@@ -332,7 +386,7 @@ function bootstrapHash(authoringCase: AuthoringCase, subject: { readonly digest:
     .filter((setup): setup is AuthoringSetup => setup !== undefined)
     .map((setup) => setup.id)
     .join("-");
-  return `eve-authoring-${subject.digest}-${authoringCase.startingPoint.id}-${setupIds}`;
+  return `eve-authoring-${BOOTSTRAP_VERSION}-${subject.digest}-${authoringCase.startingPoint.id}-${setupIds}`;
 }
 
 const bootstrapCoordination = globalThis as typeof globalThis & {
@@ -365,25 +419,6 @@ async function withBootstrapInitialization<T>(
     release();
     if (locks.get(key) === tail) locks.delete(key);
   }
-}
-
-async function loadAuthoringCase(fixturePath: string): Promise<AuthoringCase> {
-  let loaded: unknown = await import(pathToFileURL(`${fixturePath}/CASE.ts`).href);
-  while (!isAuthoringCase(loaded) && hasDefaultExport(loaded)) loaded = loaded.default;
-  if (!isAuthoringCase(loaded)) {
-    throw new Error(`${fixturePath}/CASE.ts must export an authoring case as default.`);
-  }
-  return loaded;
-}
-
-function isAuthoringCase(value: unknown): value is AuthoringCase {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Partial<AuthoringCase>;
-  return candidate.startingPoint !== undefined && typeof candidate.interact === "function";
-}
-
-function hasDefaultExport(value: unknown): value is { default: unknown } {
-  return typeof value === "object" && value !== null && "default" in value;
 }
 
 async function resultOf(

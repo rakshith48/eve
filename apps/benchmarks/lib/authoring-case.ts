@@ -30,7 +30,7 @@ export interface AuthoringSetup {
 
 export interface AuthoringTurn {
   readonly text: string;
-  readonly toolCalls: ReadonlyArray<{ input: unknown }>;
+  readonly toolCalls: ReadonlyArray<{ name: string; input: unknown }>;
 }
 
 export interface AuthoringInteractionContext {

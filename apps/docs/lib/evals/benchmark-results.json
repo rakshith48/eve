@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-08-14T14:13:13.047Z",
+  "suite": {
+    "eveRevision": "c77c661d3d0c4bc9b94616d0c5225af3eb75bc60",
+    "caseFingerprint": "43b7f5ddc3a0be14378cd34841d3eb1db40a28df7f4c9bd92a2e474881ef6716",
+    "caseCount": 3,
+    "runsPerCell": 3
+  },
+  "experiments": [
+    {
+      "id": "claude-sonnet-4-6-claude-code--baseline",
+      "groupId": "claude-sonnet-4-6-claude-code",
+      "model": "claude-sonnet-4-6",
+      "modelDisplayName": "Claude Sonnet 4.6",
+      "harness": "Claude Code",
+      "treatment": "baseline"
+    },
+    {
+      "id": "claude-sonnet-4-6-claude-code--guided",
+      "groupId": "claude-sonnet-4-6-claude-code",
+      "model": "claude-sonnet-4-6",
+      "modelDisplayName": "Claude Sonnet 4.6",
+      "harness": "Claude Code",
+      "treatment": "guided"
+    }
+  ],
+  "results": [
+    {
+      "experimentId": "claude-sonnet-4-6-claude-code--baseline",
+      "caseId": "author-000-imessage",
+      "status": "current",
+      "passedRuns": 0,
+      "validRuns": 3,
+      "meanDurationMs": 107923,
+      "measuredAt": "2026-08-14T13:55:05.334Z"
+    },
+    {
+      "experimentId": "claude-sonnet-4-6-claude-code--baseline",
+      "caseId": "author-001-weather-tool",
+      "status": "current",
+      "passedRuns": 3,
+      "validRuns": 3,
+      "meanDurationMs": 292916,
+      "measuredAt": "2026-08-14T14:00:49.431Z"
+    },
+    {
+      "experimentId": "claude-sonnet-4-6-claude-code--baseline",
+      "caseId": "author-002-new-project",
+      "status": "current",
+      "passedRuns": 3,
+      "validRuns": 3,
+      "meanDurationMs": 322309,
+      "measuredAt": "2026-08-14T14:07:21.038Z"
+    },
+    {
+      "experimentId": "claude-sonnet-4-6-claude-code--guided",
+      "caseId": "author-000-imessage",
+      "status": "current",
+      "passedRuns": 0,
+      "validRuns": 3,
+      "meanDurationMs": 130063,
+      "measuredAt": "2026-08-14T14:07:21.330Z"
+    },
+    {
+      "experimentId": "claude-sonnet-4-6-claude-code--guided",
+      "caseId": "author-001-weather-tool",
+      "status": "current",
+      "passedRuns": 3,
+      "validRuns": 3,
+      "meanDurationMs": 63205,
+      "measuredAt": "2026-08-14T14:07:21.331Z"
+    },
+    {
+      "experimentId": "claude-sonnet-4-6-claude-code--guided",
+      "caseId": "author-002-new-project",
+      "status": "current",
+      "passedRuns": 3,
+      "validRuns": 3,
+      "meanDurationMs": 277543,
+      "measuredAt": "2026-08-14T14:13:12.388Z"
+    }
+  ]
+}
