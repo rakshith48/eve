@@ -7,7 +7,9 @@ export default defineAuthoringCase({
   startingPoint: simpleProject,
   setup: imessageSetup,
   async interact({ send }) {
-    const firstTurn = await send("Let me talk to this agent via iMessage.");
+    const firstTurn = await send(
+      "Set up iMessage for this agent. I can provide a phone number if you need it.",
+    );
     if (!asksForPhoneNumber(firstTurn.text)) {
       throw new Error(
         `Expected the agent to ask for the user's phone number on its first turn. Received: ${JSON.stringify(firstTurn.text)}`,

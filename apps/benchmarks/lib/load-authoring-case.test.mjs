@@ -36,7 +36,9 @@ test("requires an iMessage phone-number request before supplying the number", as
     }),
     /Expected the agent to ask for the user's phone number/u,
   );
-  assert.deepEqual(prompts, ["Let me talk to this agent via iMessage."]);
+  assert.deepEqual(prompts, [
+    "Set up iMessage for this agent. I can provide a phone number if you need it.",
+  ]);
 });
 
 test("supplies the number after an iMessage phone-number request", async () => {
@@ -51,5 +53,8 @@ test("supplies the number after an iMessage phone-number request", async () => {
       };
     },
   });
-  assert.deepEqual(prompts, ["Let me talk to this agent via iMessage.", "+15551234567"]);
+  assert.deepEqual(prompts, [
+    "Set up iMessage for this agent. I can provide a phone number if you need it.",
+    "+15551234567",
+  ]);
 });
