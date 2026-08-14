@@ -49,7 +49,6 @@ export interface BenchmarkRow {
   averageDurationMs: number | null;
   baselineSuccessRate: number | null;
   guidedSuccessRate: number | null;
-  delta: number | null;
   cases: BenchmarkCaseRow[];
 }
 
@@ -63,15 +62,13 @@ export function benchmarkRows(data: PublishedBenchmarkResults): BenchmarkRow[] {
     const groupResults = data.results.filter(
       (result) => baseline?.id === result.experimentId || guided?.id === result.experimentId,
     );
-    const currentResults = groupResults.filter(
-      (result) =>
-        result.status === "current" &&
-        result.validRuns !== undefined &&
-        result.meanDurationMs !== undefined,
-    );
-    const baselineSuccessRate = baseline ? successRate(currentResults, baseline.id) : null;
-    const guidedSuccessRate = guided ? successRate(currentResults, guided.id) : null;
-    const averageDurationMs = weightedAverageDuration(currentResults);
+    const measuredResults = groupResults.filter(isMeasuredResult);
+    const expectedRuns = data.suite.caseCount * data.suite.runsPerCell;
+    const baselineSuccessRate = baseline
+      ? successRate(measuredResults, baseline.id, expectedRuns)
+      : null;
+    const guidedSuccessRate = guided ? successRate(measuredResults, guided.id, expectedRuns) : null;
+    const averageDurationMs = weightedAverageDuration(measuredResults);
     const experiment = baseline ?? guided;
     if (!experiment) throw new Error(`Benchmark group ${groupId} has no experiments.`);
 
@@ -83,29 +80,52 @@ export function benchmarkRows(data: PublishedBenchmarkResults): BenchmarkRow[] {
       averageDurationMs,
       baselineSuccessRate,
       guidedSuccessRate,
-      delta:
-        baselineSuccessRate === null || guidedSuccessRate === null
-          ? null
-          : guidedSuccessRate - baselineSuccessRate,
       cases: caseIds.map((caseId) => {
-        const caseResults = currentResults.filter((result) => result.caseId === caseId);
+        const caseResults = measuredResults.filter((result) => result.caseId === caseId);
+        const baselineCaseResults = baseline
+          ? caseResults.filter((result) => result.experimentId === baseline.id)
+          : [];
+        const guidedCaseResults = guided
+          ? caseResults.filter((result) => result.experimentId === guided.id)
+          : [];
         return {
           caseId,
           averageDurationMs: weightedAverageDuration(caseResults),
-          baselineSuccessRate: baseline ? successRate(caseResults, baseline.id) : null,
-          guidedSuccessRate: guided ? successRate(caseResults, guided.id) : null,
+          baselineSuccessRate:
+            baselineCaseResults.length === 0
+              ? null
+              : successRate(baselineCaseResults, baseline!.id, data.suite.runsPerCell),
+          guidedSuccessRate:
+            guidedCaseResults.length === 0
+              ? null
+              : successRate(guidedCaseResults, guided!.id, data.suite.runsPerCell),
         };
       }),
     };
   });
 }
 
-function successRate(results: BenchmarkResult[], experimentId: string): number | null {
-  const cells = results.filter((result) => result.experimentId === experimentId);
-  const validRuns = cells.reduce((total, result) => total + (result.validRuns ?? 0), 0);
-  if (validRuns === 0) return null;
-  const passedRuns = cells.reduce((total, result) => total + (result.passedRuns ?? 0), 0);
-  return (passedRuns / validRuns) * 100;
+function isMeasuredResult(result: BenchmarkResult): result is BenchmarkResult & {
+  validRuns: number;
+  meanDurationMs: number;
+} {
+  return (
+    result.status !== "missing" &&
+    result.validRuns !== undefined &&
+    result.meanDurationMs !== undefined
+  );
+}
+
+function successRate(
+  results: ReadonlyArray<BenchmarkResult>,
+  experimentId: string,
+  expectedRuns: number,
+): number | null {
+  if (expectedRuns === 0) return null;
+  const passedRuns = results
+    .filter((result) => result.experimentId === experimentId)
+    .reduce((total, result) => total + (result.passedRuns ?? 0), 0);
+  return (passedRuns / expectedRuns) * 100;
 }
 
 function weightedAverageDuration(results: BenchmarkResult[]): number | null {

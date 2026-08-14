@@ -63,10 +63,9 @@ describe("benchmarkRows", () => {
       modelDisplayName: "Model",
       harness: "Harness",
       averageDurationMs: 2000,
-      guidedSuccessRate: 100,
+      guidedSuccessRate: 50,
     });
-    expect(rows[0]?.baselineSuccessRate).toBeCloseTo(100 / 3);
-    expect(rows[0]?.delta).toBeCloseTo(200 / 3);
+    expect(rows[0]?.baselineSuccessRate).toBeCloseTo(100 / 6);
     expect(rows[0]?.cases).toHaveLength(1);
     expect(rows[0]?.cases[0]).toMatchObject({
       caseId: "one",
@@ -76,7 +75,7 @@ describe("benchmarkRows", () => {
     expect(rows[0]?.cases[0]?.baselineSuccessRate).toBeCloseTo(100 / 3);
   });
 
-  it("does not include stale or missing cells in published rates", () => {
+  it("counts missing cells against aggregate success rates", () => {
     const [row] = benchmarkRows({
       ...base,
       results: [
@@ -87,9 +86,31 @@ describe("benchmarkRows", () => {
 
     expect(row).toMatchObject({
       averageDurationMs: null,
-      baselineSuccessRate: null,
-      guidedSuccessRate: null,
-      delta: null,
+      baselineSuccessRate: 0,
+      guidedSuccessRate: 0,
     });
+  });
+
+  it("keeps stale measurements until the model reruns the case", () => {
+    const [row] = benchmarkRows({
+      ...base,
+      results: [
+        {
+          experimentId: "agent--baseline",
+          caseId: "one",
+          status: "stale",
+          passedRuns: 2,
+          validRuns: 3,
+          meanDurationMs: 1000,
+        },
+      ],
+    });
+
+    expect(row).toMatchObject({
+      averageDurationMs: 1000,
+      guidedSuccessRate: 0,
+    });
+    expect(row?.baselineSuccessRate).toBeCloseTo(100 / 3);
+    expect(row?.cases[0]?.baselineSuccessRate).toBeCloseTo(200 / 3);
   });
 });

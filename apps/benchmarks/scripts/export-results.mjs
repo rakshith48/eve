@@ -61,11 +61,11 @@ for (const benchmark of benchmarks) {
           ? "missing"
           : undefined;
       const measured = latestValidResult(experimentId, caseId);
-      if (status !== undefined || measured === undefined) {
-        results.push({ experimentId, caseId, status: status ?? "missing" });
+      if (measured === undefined) {
+        results.push({ experimentId, caseId, status: "missing" });
         continue;
       }
-      results.push({ experimentId, caseId, status: "current", ...measured });
+      results.push({ experimentId, caseId, status: status ?? "current", ...measured });
     }
   }
 }
