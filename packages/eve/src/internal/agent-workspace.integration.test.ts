@@ -61,7 +61,10 @@ describe("resolveAgentWorkspace", () => {
 
   it("allows child packages claimed by the root workspace", async () => {
     const root = await createWorkspace();
-    await writeFile(join(root, "pnpm-workspace.yaml"), 'packages:\n  - "agents/*"\n');
+    await writeFile(
+      join(root, "pnpm-workspace.yaml"),
+      'packages:\n  - "agents/*" # workspace members\n',
+    );
     const packageJsonPath = join(root, "agents", "support", "package.json");
     await writeFile(packageJsonPath, "{}\n");
 
