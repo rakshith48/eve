@@ -11,7 +11,6 @@ import type {
   AuthoringSetupContext,
   AuthoringTurn,
 } from "./authoring-case.js";
-import { AUTHORING_MODEL } from "./benchmark-config.js";
 import { createDependencyCachedSandbox } from "./dependency-sandbox.js";
 import { loadAuthoringCase } from "./load-authoring-case.js";
 import {
@@ -28,7 +27,7 @@ import type { AuthoringTranscriptEntry } from "./protocol.js";
 const HARNESS_BRIDGE_PORT = 4172;
 const BOOTSTRAP_VERSION = "v3";
 export function createAuthoringAgent(subject: {
-  readonly name: string;
+  readonly model: string;
   readonly archive: Uint8Array;
   readonly digest: string;
   readonly dependencyDigest: string;
@@ -37,11 +36,11 @@ export function createAuthoringAgent(subject: {
     name: "claude-code",
     displayName: "eve authoring harness",
     getApiKeyEnvVar: () => "AI_GATEWAY_API_KEY",
-    getDefaultModel: () => AUTHORING_MODEL,
+    getDefaultModel: () => subject.model,
     definition: {
       name: "claude-code",
       displayName: "eve authoring harness",
-      defaultModel: AUTHORING_MODEL,
+      defaultModel: subject.model,
       o11yAgentName: "claude-code",
       runnerPath: "",
       getApiKeyEnvVar: () => "AI_GATEWAY_API_KEY",
