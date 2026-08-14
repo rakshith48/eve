@@ -70,6 +70,20 @@ describe("resolveAgentWorkspace", () => {
     });
   });
 
+  it.each([
+    ["does not declare package members", "minimumReleaseAge: 1440\n"],
+    ["excludes the agent", 'packages:\n  - "agents/*"\n  - "!agents/support"\n'],
+    ["uses an unsupported package declaration", "packages: {}\n"],
+  ])("rejects child packages when the root workspace %s", async (_description, workspaceConfig) => {
+    const root = await createWorkspace();
+    await writeFile(join(root, "pnpm-workspace.yaml"), workspaceConfig);
+    await writeFile(join(root, "agents", "support", "package.json"), "{}\n");
+
+    await expect(resolveAgentWorkspace(root)).rejects.toThrow(
+      /not a member of the root pnpm workspace/,
+    );
+  });
+
   it("rejects child packages outside the root workspace", async () => {
     const root = await createWorkspace();
     await writeFile(join(root, "agents", "support", "package.json"), "{}\n");

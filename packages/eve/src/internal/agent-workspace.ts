@@ -4,7 +4,7 @@ import { createDiskProjectSource, type ProjectSource } from "#discover/project-s
 import { assertValidPublicAgentName } from "#internal/agent-name.js";
 import { parseJsonObject } from "#shared/json.js";
 import { detectPackageManager } from "#setup/package-manager.js";
-import { packageManagerWorkspaceClaimsProject } from "#setup/scaffold/workspace-root.js";
+import { packageManagerWorkspaceClaimsProject } from "#setup/workspace-membership.js";
 
 const AGENTS_DIRECTORY = "agents";
 
