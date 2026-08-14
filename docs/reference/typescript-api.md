@@ -85,6 +85,8 @@ A few non-`define*` helpers round out the set: `disableTool`, `experimental_work
 | `eve/channels/{slack,discord,teams,telegram,twilio,github}` | platform channel factories                                                                                  |
 | `eve/hooks`                                                 | `defineHook`                                                                                                |
 | `eve/memory`                                                | `defineMemory`, `defineMemoryProvider`, `byPrincipal`, provider contexts, scope types, and projection types |
+| `eve/memory/file`                                           | `fileMemory`, `inMemory`, and the versioned document backend contract                                       |
+| `eve/memory/file/vercel`                                    | `vercelBlob` and its backend options                                                                        |
 | `eve/schedules`                                             | `defineSchedule`                                                                                            |
 | `eve/skills`                                                | `defineSkill`, `defineDynamic`                                                                              |
 | `eve/instructions`                                          | `defineInstructions`, `defineDynamic`                                                                       |
