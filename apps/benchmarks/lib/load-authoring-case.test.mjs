@@ -20,3 +20,36 @@ for (const entry of await readdir(evalsRoot, { withFileTypes: true })) {
     assert.ok(authoringCase.startingPoint);
   });
 }
+
+test("requires an iMessage phone-number request before supplying the number", async () => {
+  const authoringCase = await loadAuthoringCase(resolve(evalsRoot, "author-000-imessage"));
+  const prompts = [];
+  await assert.rejects(
+    authoringCase.interact({
+      send: async (prompt) => {
+        prompts.push(prompt);
+        return {
+          text: "iMessage needs a phone number with a carrier-level bridge.",
+          toolCalls: [],
+        };
+      },
+    }),
+    /Expected the agent to ask for the user's phone number/u,
+  );
+  assert.deepEqual(prompts, ["Let me talk to this agent via iMessage."]);
+});
+
+test("supplies the number after an iMessage phone-number request", async () => {
+  const authoringCase = await loadAuthoringCase(resolve(evalsRoot, "author-000-imessage"));
+  const prompts = [];
+  await authoringCase.interact({
+    send: async (prompt) => {
+      prompts.push(prompt);
+      return {
+        text: "What is your phone number for iMessage?",
+        toolCalls: [],
+      };
+    },
+  });
+  assert.deepEqual(prompts, ["Let me talk to this agent via iMessage.", "+15551234567"]);
+});
