@@ -3,7 +3,7 @@ title: "TypeScript API Reference"
 description: "The define* helpers, the runtime ctx, and where each one is imported from."
 ---
 
-This is the public surface of the `eve` package: the `define*` helpers you author with, the `ctx` they receive at runtime, and the import path for each. The full contract lives in `packages/eve/src/public/index.ts`; anything not exported there is a framework internal.
+This is the public surface of the `eve` package: the `define*` helpers you author with, the `ctx` they receive at runtime, and the import path for each. Each import path below has a corresponding entrypoint under `packages/eve/src/public/`. Code that is not reachable through an export in `packages/eve/package.json` is a framework internal.
 
 Identity comes from the filesystem, not a field you set. A tool at `agent/tools/get_weather.ts` is `get_weather`, and a connection at `agent/connections/linear.ts` is `linear`, so no definition carries a `name` or `id`.
 
@@ -42,6 +42,7 @@ export default defineTool({
 | `defineSkill`                                         | `eve/skills`                                         | `agent/skills/<name>.ts`                                                   | [Skills](../skills)                                    |
 | `defineInstructions`                                  | `eve/instructions`                                   | `agent/instructions.ts`                                                    | [Instructions](../instructions)                        |
 | `defineHook`                                          | `eve/hooks`                                          | `agent/hooks/<slug>.ts`                                                    | [Hooks](../guides/hooks)                               |
+| `defineMemory`, `defineMemoryProvider`                | `eve/memory`                                         | `agent/memory.ts` or `agent/memory/<slot>.ts`                              | [Memory](../memory)                                    |
 | `defineSchedule`                                      | `eve/schedules`                                      | `agent/schedules/<name>.ts`                                                | [Schedules](../schedules)                              |
 | `defineState`                                         | `eve/context`                                        | tools, hooks, lifecycle                                                    | [Session context](../guides/session-context)           |
 | `defineSandbox`                                       | `eve/sandbox`                                        | `agent/sandbox.ts`                                                         | [Sandbox](../sandbox)                                  |
@@ -70,35 +71,36 @@ A few non-`define*` helpers round out the set: `disableTool`, `experimental_work
 
 ## Imports at a glance
 
-| Import                                                      | Holds                                                                   |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `eve`                                                       | `defineAgent`, `defineRemoteAgent`, `defineDynamic`, agent config types |
-| `eve/tools`                                                 | `defineTool`, `defineDynamic`, `disableTool`, `experimental_workflow`   |
-| `eve/tools/defaults`                                        | the built-in tools as plain values                                      |
-| `eve/tools/approval`                                        | `always`, `once`, `never`                                               |
-| `eve/tools/sleep`                                           | opt-in durable `sleep` tool                                             |
-| `eve/connections`                                           | `defineMcpClientConnection`, `defineOpenAPIConnection`                  |
-| `eve/channels`                                              | `defineChannel`, route verbs                                            |
-| `eve/channels/eve`                                          | `eveChannel`                                                            |
-| `eve/channels/auth`                                         | `localDev`, `vercelOidc`, `placeholderAuth`                             |
-| `eve/channels/{slack,discord,teams,telegram,twilio,github}` | platform channel factories                                              |
-| `eve/hooks`                                                 | `defineHook`                                                            |
-| `eve/schedules`                                             | `defineSchedule`                                                        |
-| `eve/skills`                                                | `defineSkill`, `defineDynamic`                                          |
-| `eve/instructions`                                          | `defineInstructions`, `defineDynamic`                                   |
-| `eve/context`                                               | `defineState`, session and state types                                  |
-| `eve/sandbox`                                               | `defineSandbox`, backends                                               |
-| `eve/instrumentation`                                       | `defineInstrumentation`, `isChannel`                                    |
-| `eve/models/openai`                                         | `experimental_chatgpt`                                                  |
-| `eve/evals`                                                 | `defineEval`, `defineEvalConfig`, `mockModel`, eval types               |
-| `eve/evals/expect`                                          | `includes`, `equals`, `matches`, `similarity`                           |
-| `eve/evals/reporters`                                       | `Braintrust`, `JUnit`, `EvalReporter`                                   |
-| `eve/evals/loaders`                                         | `loadJson`, `loadYaml`                                                  |
-| `eve/react`, `eve/vue`, `eve/svelte`                        | `useEveAgent`                                                           |
-| `eve/next`, `eve/nuxt`, `eve/sveltekit`                     | framework bundler plugins                                               |
-| [`eve/client`](../guides/client/overview)                   | `Client`, `ClientSession`                                               |
+| Import                                                      | Holds                                                                                                       |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `eve`                                                       | `defineAgent`, `defineRemoteAgent`, `defineDynamic`, agent config types                                     |
+| `eve/tools`                                                 | `defineTool`, `defineDynamic`, `disableTool`, `experimental_workflow`                                       |
+| `eve/tools/defaults`                                        | the built-in tools as plain values                                                                          |
+| `eve/tools/approval`                                        | `always`, `once`, `never`                                                                                   |
+| `eve/tools/sleep`                                           | opt-in durable `sleep` tool                                                                                 |
+| `eve/connections`                                           | `defineMcpClientConnection`, `defineOpenAPIConnection`                                                      |
+| `eve/channels`                                              | `defineChannel`, route verbs                                                                                |
+| `eve/channels/eve`                                          | `eveChannel`                                                                                                |
+| `eve/channels/auth`                                         | `localDev`, `vercelOidc`, `placeholderAuth`                                                                 |
+| `eve/channels/{slack,discord,teams,telegram,twilio,github}` | platform channel factories                                                                                  |
+| `eve/hooks`                                                 | `defineHook`                                                                                                |
+| `eve/memory`                                                | `defineMemory`, `defineMemoryProvider`, `byPrincipal`, provider contexts, scope types, and projection types |
+| `eve/schedules`                                             | `defineSchedule`                                                                                            |
+| `eve/skills`                                                | `defineSkill`, `defineDynamic`                                                                              |
+| `eve/instructions`                                          | `defineInstructions`, `defineDynamic`                                                                       |
+| `eve/context`                                               | `defineState`, session and state types                                                                      |
+| `eve/sandbox`                                               | `defineSandbox`, backends                                                                                   |
+| `eve/instrumentation`                                       | `defineInstrumentation`, `isChannel`                                                                        |
+| `eve/models/openai`                                         | `experimental_chatgpt`                                                                                      |
+| `eve/evals`                                                 | `defineEval`, `defineEvalConfig`, `mockModel`, eval types                                                   |
+| `eve/evals/expect`                                          | `includes`, `equals`, `matches`, `similarity`                                                               |
+| `eve/evals/reporters`                                       | `Braintrust`, `JUnit`, `EvalReporter`                                                                       |
+| `eve/evals/loaders`                                         | `loadJson`, `loadYaml`                                                                                      |
+| `eve/react`, `eve/vue`, `eve/svelte`                        | `useEveAgent`                                                                                               |
+| `eve/next`, `eve/nuxt`, `eve/sveltekit`                     | framework bundler plugins                                                                                   |
+| [`eve/client`](../guides/client/overview)                   | `Client`, `ClientSession`                                                                                   |
 
-Exported types ship from the same entrypoint as the helper they describe (for example `ToolDefinition` and `ToolContext` from `eve/tools`). For the exhaustive list, read `packages/eve/src/public/index.ts`.
+Exported types ship from the same entrypoint as the helper they describe (for example `ToolDefinition` and `ToolContext` from `eve/tools`). For the exhaustive list, read the source entrypoint for that import path and the exports declared in `packages/eve/package.json`.
 
 ## ChatGPT subscription models
 
