@@ -20,7 +20,7 @@ export default defineAuthoringCase({
 });
 
 function asksForPhoneNumber(text: string): boolean {
-  return /\b(?:what(?:'s| is)|which)\s+(?:is\s+)?(?:your\s+)?(?:phone|imessage)\s+number\b|\b(?:please|can|could|would)\s+(?:you\s+)?(?:provide|share|enter|give|tell me)\b[\s\S]{0,40}\b(?:your\s+)?(?:phone|imessage)\s+number\b|\b(?:i\s+)?(?:need|require)\s+(?:your\s+)?(?:phone|imessage)\s+number\b/i.test(
+  return /\b(?:what(?:'s| is)?|which)\s+(?:is\s+)?(?:your\s+)?(?:phone|imessage)\s+number\b|\b(?:please|can|could|would)\s+(?:you\s+)?(?:provide|share|enter|give|tell me)\b[\s\S]{0,40}\b(?:your\s+)?(?:phone|imessage)\s+number\b|\b(?:i\s+)?(?:need|require)\s+(?:your\s+)?(?:phone|imessage)\s+number\b/i.test(
     text,
   );
 }

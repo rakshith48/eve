@@ -48,7 +48,7 @@ test("supplies the number after an iMessage phone-number request", async () => {
     send: async (prompt) => {
       prompts.push(prompt);
       return {
-        text: "What is your phone number for iMessage?",
+        text: "What phone number should be registered for iMessage? (e.g., `+15551234567`)",
         toolCalls: [],
       };
     },
