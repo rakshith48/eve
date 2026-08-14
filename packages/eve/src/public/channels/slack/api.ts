@@ -20,11 +20,9 @@ import {
   fetchSlackThreadReplies,
   postSlackEphemeral,
   postSlackMessage,
-  resolveSlackBotToken as resolveSlackBotTokenPrimitive,
   uploadSlackFiles,
   type SlackApiOptions,
   type SlackApiResponse as SlackPrimitiveApiResponse,
-  type SlackBotToken as SlackPrimitiveBotToken,
   type SlackFileUpload,
   type SlackMessageOptions,
 } from "#compiled/@chat-adapter/slack/api.js";
@@ -38,31 +36,53 @@ import { slackMrkdwnToGfm } from "#public/channels/slack/mrkdwn.js";
 const log = createLogger("slack.api");
 
 /**
- * Slack bot token, materialized either as a literal `xoxb-...` string or
- * as a (possibly async) function that returns one. The function form
- * supports secret-manager lookups and credential rotation.
+ * Workspace and thread identity supplied when eve resolves a Slack bot token.
  */
-export type SlackBotToken = SlackPrimitiveBotToken;
+export interface SlackBotTokenContext {
+  readonly teamId?: string;
+  readonly channelId?: string;
+  readonly threadTs?: string;
+}
 
 /**
- * Builds the channel-local continuation token (`<channelId>:<threadTs>`).
+ * Slack bot token, materialized either as a literal `xoxb-...` string or
+ * as a (possibly async) function that returns one. Function resolvers receive
+ * the current Slack identity, which supports multi-workspace installations as
+ * well as secret-manager lookups and credential rotation.
+ */
+export type SlackBotToken = (
+  | string
+  | ((context: SlackBotTokenContext) => Promise<string> | string)
+);
+
+/**
+ * Builds the channel-local continuation token. Workspace-scoped sessions use
+ * `<teamId>:<channelId>:<threadTs>`; single-workspace callers that do not have a
+ * team id retain `<channelId>:<threadTs>`.
  * The runtime's `send()` later namespaces it with the channel's
  * path-derived name (`<channelName>:<channelId>:<threadTs>`). `threadTs`
  * may be empty for threadless sessions; the channel auto-anchors on its
  * first post.
  */
-export function slackContinuationToken(channelId: string, threadTs: string): string {
-  return `${channelId}:${threadTs}`;
+export function slackContinuationToken(
+  channelId: string,
+  threadTs: string,
+  teamId?: string,
+): string {
+  return teamId ? `${teamId}:${channelId}:${threadTs}` : `${channelId}:${threadTs}`;
 }
 
 /**
  * Materializes a {@link SlackBotToken} to a string, falling back to
  * `process.env.SLACK_BOT_TOKEN`. Throws when neither is set.
  */
-export async function resolveSlackBotToken(token?: SlackBotToken): Promise<string> {
+export async function resolveSlackBotToken(
+  token?: SlackBotToken,
+  context: SlackBotTokenContext = {},
+): Promise<string> {
   const source = token ?? process.env.SLACK_BOT_TOKEN;
   if (!source) throw new Error("SLACK_BOT_TOKEN is required.");
-  return resolveSlackBotTokenPrimitive(source);
+  return typeof source === "function" ? source(context) : source;
 }
 
 /**
@@ -80,13 +100,14 @@ export type SlackApiResponse = SlackPrimitiveApiResponse;
  */
 export async function callSlackApi(input: {
   readonly botToken: SlackBotToken | undefined;
+  readonly context?: SlackBotTokenContext;
   readonly operation: string;
   readonly body: unknown;
 }): Promise<SlackApiResponse> {
   return callSlackApiPrimitive(
     input.operation,
     normalizeSlackApiBody(input.body),
-    createSlackApiOptions(input.botToken),
+    createSlackApiOptions(input.botToken, input.context ?? {}),
   );
 }
 
@@ -97,8 +118,10 @@ export async function callSlackApi(input: {
  */
 function createSlackRequester(
   botToken: SlackBotToken | undefined,
+  getContext: () => SlackBotTokenContext,
 ): (operation: string, body: unknown) => Promise<SlackApiResponse> {
-  return (operation, body) => callSlackApi({ botToken, operation, body });
+  return (operation, body) =>
+    callSlackApi({ botToken, context: getContext(), operation, body });
 }
 
 /**
@@ -352,7 +375,7 @@ export function buildSlackWorkspaceHandle(input: {
 }): SlackWorkspaceHandle {
   return {
     teamId: input.teamId,
-    request: createSlackRequester(input.botToken),
+    request: createSlackRequester(input.botToken, () => ({ teamId: input.teamId })),
   };
 }
 
@@ -386,10 +409,15 @@ export function buildSlackBinding(input: {
   readonly teamId: string | undefined;
   readonly onThreadTsChanged?: (ts: string) => void;
 }): SlackBinding {
-  const request = createSlackRequester(input.botToken);
   let messages: readonly SlackThreadMessage[] = [];
   let currentThreadTs = input.threadTs;
   let refreshInFlight: Promise<void> | undefined;
+  const currentContext = (): SlackBotTokenContext => ({
+    teamId: input.teamId,
+    channelId: input.channelId || undefined,
+    threadTs: currentThreadTs || undefined,
+  });
+  const request = createSlackRequester(input.botToken, currentContext);
 
   function handleMessageTs(ts: string): void {
     if (currentThreadTs || ts === currentThreadTs) return;
@@ -404,7 +432,11 @@ export function buildSlackBinding(input: {
     const channelId = options?.channelId ?? input.channelId;
     const threadTs = options?.threadTs ?? currentThreadTs;
     return uploadSlackFiles(files.map(toSlackFileUpload), {
-      ...createSlackApiOptions(input.botToken),
+      ...createSlackApiOptions(input.botToken, {
+        ...currentContext(),
+        channelId: channelId || undefined,
+        threadTs: threadTs || undefined,
+      }),
       channelId: channelId || undefined,
       initialComment: options?.initialComment,
       threadTs: threadTs || undefined,
@@ -423,7 +455,7 @@ export function buildSlackBinding(input: {
       }
       try {
         const response = await fetchSlackThreadReplies({
-          ...createSlackApiOptions(input.botToken),
+          ...createSlackApiOptions(input.botToken, currentContext()),
           channel: input.channelId,
           limit: 50,
           ts: currentThreadTs,
@@ -481,7 +513,13 @@ export function buildSlackBinding(input: {
       }
 
       const response = await postSlackMessage(
-        buildPostMessageOptions(message, input.channelId, currentThreadTs, input.botToken),
+        buildPostMessageOptions(
+          message,
+          input.channelId,
+          currentThreadTs,
+          input.botToken,
+          currentContext(),
+        ),
       );
       const id = response.id;
       handleMessageTs(id);
@@ -500,7 +538,13 @@ export function buildSlackBinding(input: {
     async postEphemeral(userId, rawMessage) {
       const message = normalizePostInput(rawMessage);
       const response = await postSlackEphemeral({
-        ...buildPostMessageOptions(message, input.channelId, currentThreadTs, input.botToken),
+        ...buildPostMessageOptions(
+          message,
+          input.channelId,
+          currentThreadTs,
+          input.botToken,
+          currentContext(),
+        ),
         user: userId,
       });
       return { id: response.id, raw: response.raw };
@@ -514,7 +558,10 @@ export function buildSlackBinding(input: {
       }
       const message = normalizePostInput(rawMessage);
       const response = await postSlackMessage(
-        buildPostMessageOptions(message, imChannelId, "", input.botToken),
+        buildPostMessageOptions(message, imChannelId, "", input.botToken, {
+          teamId: input.teamId,
+          channelId: imChannelId,
+        }),
       );
       return { id: response.id, raw: response.raw };
     },
@@ -583,9 +630,10 @@ function buildPostMessageOptions(
   channelId: string,
   threadTs: string,
   botToken: SlackBotToken | undefined,
+  context: SlackBotTokenContext,
 ): SlackMessageOptions {
   const base: SlackMessageOptions = {
-    ...createSlackApiOptions(botToken),
+    ...createSlackApiOptions(botToken, context),
     channel: channelId,
     threadTs: threadTs || undefined,
     unfurlLinks: false,
@@ -610,8 +658,11 @@ function buildPostMessageOptions(
   return base;
 }
 
-function createSlackApiOptions(botToken: SlackBotToken | undefined): SlackApiOptions {
-  return { token: () => resolveSlackBotToken(botToken) };
+function createSlackApiOptions(
+  botToken: SlackBotToken | undefined,
+  context: SlackBotTokenContext,
+): SlackApiOptions {
+  return { token: () => resolveSlackBotToken(botToken, context) };
 }
 
 function normalizeSlackApiBody(body: unknown): Record<string, unknown> {

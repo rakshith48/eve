@@ -245,7 +245,8 @@ export interface SlackInstrumentationMetadata extends Record<string, unknown> {
  */
 export interface SlackChannelCredentials {
   /**
-   * Bot token for all outbound Slack Web API calls. Falls back to
+   * Bot token for all outbound Slack Web API calls. Function resolvers receive
+   * the current workspace and thread identity. Falls back to
    * `process.env.SLACK_BOT_TOKEN` when omitted.
    */
   readonly botToken?: SlackBotToken;
@@ -266,6 +267,8 @@ export interface SlackChannelCredentials {
 /** Target accepted by `ctx.to(slack, target)` from route and schedule handlers. */
 export interface SlackReceiveTarget {
   readonly channelId: string;
+  /** Workspace id. Required for multi-workspace proactive sends. */
+  readonly teamId?: string;
   readonly threadTs?: string;
   /**
    * Optional message posted into the Slack channel before the agent runs.
@@ -320,6 +323,8 @@ export type SlackEventRespondFn = (
  */
 export interface SlackSessionTarget {
   readonly channelId: string;
+  /** Workspace id. Defaults to the current inbound event's workspace. */
+  readonly teamId?: string;
   readonly threadTs: string;
 }
 
@@ -620,7 +625,9 @@ function rebuildSlackContext(
     onThreadTsChanged(ts) {
       state.threadTs = ts;
       if (state.channelId) {
-        session.continuation?.rekey(slackContinuationToken(state.channelId, ts));
+        session.continuation?.rekey(
+          slackContinuationToken(state.channelId, ts, state.teamId ?? undefined),
+        );
       }
     },
   });
@@ -803,6 +810,9 @@ async function receiveOnSlack(
   const requestedThreadTs =
     typeof receiveTarget.threadTs === "string" ? receiveTarget.threadTs : "";
   const initialMessage = receiveTarget.initialMessage;
+  const targetTeamId =
+    typeof receiveTarget.teamId === "string" ? receiveTarget.teamId : undefined;
+  const teamId = targetTeamId ?? deps.teamId;
   if (initialMessage && requestedThreadTs.length > 0) {
     throw new Error(
       "slackChannel().receive: `threadTs` and `initialMessage` are mutually exclusive.",
@@ -815,7 +825,7 @@ async function receiveOnSlack(
       botToken: deps.credentials?.botToken,
       channelId,
       threadTs: "",
-      teamId: deps.teamId,
+      teamId,
     });
     const postInput: { card: CardElement; fallbackText?: string } = {
       card: initialMessage.card,
@@ -831,12 +841,12 @@ async function receiveOnSlack(
   // Slack post supplies the real thread timestamp and re-keys the session.
   const continuationThreadTs = threadTs || crypto.randomUUID();
 
-  return deps.from(slackContinuationToken(channelId, continuationThreadTs)).send(input.message, {
+  return deps.from(slackContinuationToken(channelId, continuationThreadTs, teamId)).send(input.message, {
     auth: input.auth,
     state: {
       channelId,
       threadTs: threadTs || null,
-      teamId: deps.teamId ?? null,
+      teamId: teamId ?? null,
       triggeringUserId: deps.triggeringUserId ?? null,
     },
   });
@@ -1039,7 +1049,11 @@ async function dispatchSlackMessage(input: {
   readonly threadContext: LoadThreadContextMessagesOptions | undefined;
   readonly uploadPolicy: UploadPolicy;
 }): Promise<void> {
-  const continuationToken = slackContinuationToken(input.message.channelId, input.message.threadTs);
+  const continuationToken = slackContinuationToken(
+    input.message.channelId,
+    input.message.threadTs,
+    input.message.teamId,
+  );
   const { thread, slack } = buildSlackBinding({
     appId: input.appId,
     botToken: input.credentials?.botToken,
@@ -1122,7 +1136,7 @@ async function dispatchSlackEvent(input: {
         : undefined;
   const waitUntilTasks: Promise<unknown>[] = [];
   const sourceFor = (target: SlackSessionTarget) =>
-    input.from(slackContinuationToken(target.channelId, target.threadTs));
+    input.from(slackContinuationToken(target.channelId, target.threadTs, target.teamId ?? teamId));
   const ctx: SlackInboundEventContext = {
     cancel: ({ target, turnId }) => sourceFor(target).cancel({ turnId }),
     clear: ({ target }) => sourceFor(target).clear(),
@@ -1130,7 +1144,9 @@ async function dispatchSlackEvent(input: {
     envelope: input.envelope,
     reset: ({ reason, target }) => sourceFor(target).reset({ reason }),
     resolveSession: ({ target }) =>
-      input.resolveSession(slackContinuationToken(target.channelId, target.threadTs)),
+      input.resolveSession(
+        slackContinuationToken(target.channelId, target.threadTs, target.teamId ?? teamId),
+      ),
     respond: (inputResponses, { auth, target }) =>
       sourceFor(target).respond(inputResponses, { auth }),
     send: (message, { auth, target }) =>

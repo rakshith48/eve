@@ -21,7 +21,15 @@ export interface FetchFileResult {
   readonly filename?: string;
 }
 
-export type FetchFileFunction = (url: string) => Promise<Buffer | FetchFileResult | null>;
+/** Per-session context supplied when a channel fetches a remote file. */
+export interface FetchFileContext {
+  readonly state?: Readonly<Record<string, unknown>>;
+}
+
+export type FetchFileFunction = (
+  url: string,
+  context?: FetchFileContext,
+) => Promise<Buffer | FetchFileResult | null>;
 
 /**
  * Input passed to a channel's `receive` callback when another channel or
@@ -87,7 +95,8 @@ export interface GenericChannelDefinition<
    * Fetches bytes for a `URL` object encountered on a `FilePart.data` by the
    * staging pipeline. Return `null` to pass the URL through to the model
    * provider unchanged, or bytes / {@link FetchFileResult} to stage the file to
-   * the sandbox.
+   * the sandbox. The optional context exposes the current session's channel
+   * state without requiring shared mutable state in the channel definition.
    */
   readonly fetchFile?: FetchFileFunction;
 

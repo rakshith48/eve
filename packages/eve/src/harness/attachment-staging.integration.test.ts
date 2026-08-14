@@ -169,10 +169,11 @@ describe("stageAttachmentsToSandbox (integration)", () => {
     const resolvedBytes = Buffer.from("resolved-ref-bytes", "utf8");
     let fetchFileCalls = 0;
     const adapter: ChannelAdapter<any> = {
-      async fetchFile(url) {
+      async fetchFile(url, context) {
         fetchFileCalls += 1;
         // fetchFile receives the URL string from the FilePart.
         expect(url).toBe("https://example.com/file");
+        expect(context).toEqual({ state: { opener: "alice" } });
         return resolvedBytes;
       },
       kind: "custom-channel",

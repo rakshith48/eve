@@ -667,7 +667,7 @@ describe("slackChannel() default event handlers", () => {
 
     const { send } = await firePost(channel, interactionRequest);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]?.[0]).toBe("C01:1700000000.000001");
+    expect(send.mock.calls[0]?.[0]).toBe("T01:C01:1700000000.000001");
     expect(send.mock.calls[0]?.[1]).toMatchObject({
       inputResponses: [{ optionId: "approve", requestId: "approval_cursor" }],
     });
@@ -1234,6 +1234,35 @@ describe("slackChannel() inbound mention pipeline", () => {
     });
   });
 
+  it("isolates identical channel and thread ids by workspace", async () => {
+    fetchMock.mockImplementation(async () =>
+      new Response(JSON.stringify({ messages: [], ok: true }), {
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const channel = slackChannel({
+      credentials: { botToken: "xoxb-test" },
+      onAppMention: () => ({ auth: null }),
+    });
+    const shared = {
+      channel: "C_SHARED",
+      threadTs: "1700000000.000001",
+      ts: "1700000000.000002",
+    };
+
+    const teamOne = await firePost(
+      channel,
+      buildSignedRequest({ body: buildMentionBody({ ...shared, teamId: "T01" }).body }),
+    );
+    const teamTwo = await firePost(
+      channel,
+      buildSignedRequest({ body: buildMentionBody({ ...shared, teamId: "T02" }).body }),
+    );
+
+    expect(teamOne.send.mock.calls[0]?.[0]).toBe("T01:C_SHARED:1700000000.000001");
+    expect(teamTwo.send.mock.calls[0]?.[0]).toBe("T02:C_SHARED:1700000000.000001");
+  });
+
   it("binds onAppMention to flat session operations", async () => {
     const clear = vi.fn().mockResolvedValue({ sessionId: "s1", status: "accepted" });
     const channel = slackChannel({
@@ -1250,7 +1279,7 @@ describe("slackChannel() inbound mention pipeline", () => {
 
     await firePost(channel, buildSignedRequest({ body }), { clear });
 
-    expect(clear).toHaveBeenCalledWith("C_BOUND:1700000000.000300");
+    expect(clear).toHaveBeenCalledWith("T01:C_BOUND:1700000000.000300");
   });
 
   it("sends from the flat message context with Slack-derived auth", async () => {
@@ -1268,7 +1297,7 @@ describe("slackChannel() inbound mention pipeline", () => {
 
     const { send } = await firePost(channel, buildSignedRequest({ body }));
 
-    expect(send).toHaveBeenCalledWith("C_BOUND:1700000000.000300", {
+    expect(send).toHaveBeenCalledWith("T01:C_BOUND:1700000000.000300", {
       auth: expect.objectContaining({
         authenticator: "slack-webhook",
         principalId: "slack:T01:U01",
@@ -1299,7 +1328,7 @@ describe("slackChannel() inbound mention pipeline", () => {
     const { cancel, send } = await firePost(channel, buildSignedRequest({ body }));
 
     expect(cancel).toHaveBeenCalledWith({
-      continuationToken: "C_STEER:1700000000.000100",
+      continuationToken: "T01:C_STEER:1700000000.000100",
       turnId: "turn_observed",
     });
     expect(send).toHaveBeenCalledTimes(1);
@@ -1322,7 +1351,7 @@ describe("slackChannel() inbound mention pipeline", () => {
     const { reset, send } = await firePost(channel, buildSignedRequest({ body }));
 
     expect(reset).toHaveBeenCalledWith({
-      continuationToken: "C_RESET:1700000000.000200",
+      continuationToken: "T01:C_RESET:1700000000.000200",
       reason: "Slack user requested a fresh conversation",
     });
     expect(send).toHaveBeenCalledTimes(1);
@@ -1701,7 +1730,7 @@ describe("slackChannel() onMessage", () => {
     const { send } = await firePost(channel, buildSignedRequest({ body: reply }));
 
     expect(send).toHaveBeenCalledWith(
-      "C01:1700000000.000100",
+      "T01:C01:1700000000.000100",
       expect.objectContaining({ message: expect.any(String) }),
     );
   });
@@ -1828,6 +1857,7 @@ describe("slackChannel() generic Events API pipeline", () => {
   });
 
   it("passes arbitrary Events API payloads with workspace API access", async () => {
+    const botToken = vi.fn(({ teamId }: { teamId?: string } = {}) => `xoxb-${teamId}`);
     const onEvent = vi.fn(async (ctx, event) => {
       expect(event).toEqual({
         item: { channel: "C01", ts: "1700000000.000001", type: "message" },
@@ -1848,7 +1878,7 @@ describe("slackChannel() generic Events API pipeline", () => {
       });
     });
     const channel = slackChannel({
-      credentials: { botToken: "xoxb-test" },
+      credentials: { botToken },
       onEvent,
     });
     const body = buildEventBody(
@@ -1865,6 +1895,13 @@ describe("slackChannel() generic Events API pipeline", () => {
 
     expect(response.status).toBe(200);
     expect(onEvent).toHaveBeenCalledTimes(1);
+    expect(botToken).toHaveBeenCalledWith({ teamId: "T_WORKSPACE" });
+    const apiCall = fetchMock.mock.calls.find(
+      ([url]) => String(url) === "https://slack.com/api/reactions.get",
+    );
+    expect(new Headers((apiCall?.[1] as RequestInit | undefined)?.headers).get("authorization")).toBe(
+      "Bearer xoxb-T_WORKSPACE",
+    );
     expect(send).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]![0])).toBe("https://slack.com/api/reactions.get");
@@ -1885,7 +1922,7 @@ describe("slackChannel() generic Events API pipeline", () => {
     const { cancel } = await firePost(channel, buildSignedRequest({ body }));
 
     expect(cancel).toHaveBeenCalledWith({
-      continuationToken: "C01:1700000000.000001",
+      continuationToken: "T01:C01:1700000000.000001",
       turnId: "turn_observed",
     });
   });
@@ -1904,7 +1941,7 @@ describe("slackChannel() generic Events API pipeline", () => {
     const body = buildEventBody({ type: "reaction_added", user: "U01" });
     await firePost(channel, buildSignedRequest({ body }), { compact });
 
-    expect(compact).toHaveBeenCalledWith("C01:1700000000.000001");
+    expect(compact).toHaveBeenCalledWith("T01:C01:1700000000.000001");
   });
 
   it("binds Slack session state when a generic event send creates", async () => {
@@ -1922,7 +1959,7 @@ describe("slackChannel() generic Events API pipeline", () => {
     const body = buildEventBody({ type: "reaction_added", user: "U01" }, { teamId: "T_WORKSPACE" });
     await firePost(channel, buildSignedRequest({ body }), { send });
 
-    expect(send).toHaveBeenCalledWith("C01:1700000000.000001", {
+    expect(send).toHaveBeenCalledWith("T_WORKSPACE:C01:1700000000.000001", {
       auth: null,
       message: "follow up",
       state: {
@@ -1949,7 +1986,7 @@ describe("slackChannel() generic Events API pipeline", () => {
     const { reset } = await firePost(channel, buildSignedRequest({ body }));
 
     expect(reset).toHaveBeenCalledWith({
-      continuationToken: "C01:1700000000.000001",
+      continuationToken: "T01:C01:1700000000.000001",
       reason: "Reaction requested a fresh conversation",
     });
   });
@@ -1990,8 +2027,8 @@ describe("slackChannel() generic Events API pipeline", () => {
       "Investigate the second message.",
     ]);
     expect(send.mock.calls.map(([continuationToken]) => continuationToken)).toEqual([
-      "C01:1700000000.000001",
-      "C02:1700000000.000002",
+      "T_WORKSPACE:C01:1700000000.000001",
+      "T_WORKSPACE:C02:1700000000.000002",
     ]);
     expect(send.mock.calls.map(([, input]) => input.state.teamId)).toEqual([
       "T_WORKSPACE",
@@ -2365,7 +2402,7 @@ describe("slackChannel() HITL interaction pipeline", () => {
     );
 
     expect(cancel).toHaveBeenCalledWith({
-      continuationToken: "C01:1700000000.000001",
+      continuationToken: "T01:C01:1700000000.000001",
       turnId: "turn_observed",
     });
     expect(send).not.toHaveBeenCalled();
@@ -2402,14 +2439,15 @@ describe("slackChannel() HITL interaction pipeline", () => {
     );
 
     expect(reset).toHaveBeenCalledWith({
-      continuationToken: "C01:1700000000.000001",
+      continuationToken: "T01:C01:1700000000.000001",
       reason: "New conversation button clicked",
     });
     expect(send).not.toHaveBeenCalled();
   });
 
   it("resumes HITL button answers with the approving Slack user auth", async () => {
-    const channel = slackChannel({ credentials: { botToken: "xoxb-test" } });
+    const botToken = vi.fn(({ teamId }: { teamId?: string } = {}) => `xoxb-${teamId}`);
+    const channel = slackChannel({ credentials: { botToken } });
 
     const { send } = await firePost(
       channel,
@@ -2440,7 +2478,7 @@ describe("slackChannel() HITL interaction pipeline", () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     const [continuationToken, input] = send.mock.calls[0]!;
-    expect(continuationToken).toBe("C01:1700000000.000001");
+    expect(continuationToken).toBe("T01:C01:1700000000.000001");
     expect(input).toMatchObject({
       auth: {
         attributes: {
@@ -2457,6 +2495,11 @@ describe("slackChannel() HITL interaction pipeline", () => {
         principalType: "user",
       },
       inputResponses: [{ optionId: "approve", requestId: "approval_abc123" }],
+    });
+    expect(botToken).toHaveBeenCalledWith({
+      teamId: "T01",
+      channelId: "C01",
+      threadTs: "1700000000.000001",
     });
   });
 
@@ -2559,7 +2602,7 @@ describe("slackChannel() HITL interaction pipeline", () => {
     );
 
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]?.[0]).toBe("C01:1700000000.000001");
+    expect(send.mock.calls[0]?.[0]).toBe("T01:C01:1700000000.000001");
     expect(send.mock.calls[0]?.[1]).toMatchObject({
       inputResponses: [{ optionId: "approve", requestId: "approval_451" }],
     });
@@ -2716,7 +2759,7 @@ describe("slackChannel() HITL interaction pipeline", () => {
     );
 
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]?.[0]).toBe("C01:1700000000.000001");
+    expect(send.mock.calls[0]?.[0]).toBe("T01:C01:1700000000.000001");
     expect(send.mock.calls[0]?.[1]).toMatchObject({
       inputResponses: [{ optionId: "cancel", requestId: "approval_451" }],
     });
@@ -2784,7 +2827,7 @@ describe("slackChannel() HITL interaction pipeline", () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     const [continuationToken, input] = send.mock.calls[0]!;
-    expect(continuationToken).toBe("C01:1700000000.000001");
+    expect(continuationToken).toBe("T01:C01:1700000000.000001");
     expect(input).toMatchObject({
       auth: {
         attributes: {
@@ -2963,6 +3006,7 @@ describe("slackChannel().receive", () => {
         message: "start the investigation",
         target: {
           channelId: "C123",
+          teamId: "T01",
           initialMessage: {
             card: Card({ children: [CardText("Investigation Thread for INC-1")] }),
             fallbackText: "Investigation INC-1",
@@ -2985,8 +3029,47 @@ describe("slackChannel().receive", () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     const [continuationToken, input] = send.mock.calls[0]!;
-    expect(continuationToken).toBe("C123:1800000000.000900");
+    expect(continuationToken).toBe("T01:C123:1800000000.000900");
     expect(input.state.threadTs).toBe("1800000000.000900");
+  });
+
+  it("uses the proactive target workspace for token resolution and session identity", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, ts: "1800000000.000901" }), {
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const botToken = vi.fn(({ teamId }: { teamId?: string } = {}) => `xoxb-${teamId}`);
+    const channel = slackChannel({ credentials: { botToken } });
+    const compiled = asCompiled(channel);
+    if (!compiled.receive) throw new Error("expected compiled.receive");
+    const send = vi.fn().mockResolvedValue({ id: "s" });
+    const { Card, CardText } = await import("#compiled/chat/index.js");
+
+    await compiled.receive(
+      {
+        message: "start",
+        target: {
+          channelId: "C123",
+          teamId: "T02",
+          initialMessage: { card: Card({ children: [CardText("Workspace two")] }) },
+        },
+        auth: null,
+      },
+      mockChannelContext(send),
+    );
+
+    expect(botToken).toHaveBeenCalledWith({
+      teamId: "T02",
+      channelId: "C123",
+      threadTs: undefined,
+    });
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(new Headers((init as RequestInit).headers).get("authorization")).toBe(
+      "Bearer xoxb-T02",
+    );
+    expect(send.mock.calls[0]?.[0]).toBe("T02:C123:1800000000.000901");
+    expect(send.mock.calls[0]?.[1].state.teamId).toBe("T02");
   });
 
   it("rejects passing both threadTs and initialMessage", async () => {
@@ -3056,6 +3139,7 @@ describe("slackChannel().receive", () => {
         message: "Start the digest.",
         target: {
           channelId: "C123",
+          teamId: "T01",
           initialMessage: {
             card: Card({ children: [CardText("Daily Deploy Digest")] }),
             fallbackText: "Daily Deploy Digest",
@@ -3066,7 +3150,7 @@ describe("slackChannel().receive", () => {
       mockChannelContext(send),
     );
     const receiveToken = send.mock.calls[0]![0] as string;
-    expect(receiveToken).toBe(`C123:${initialMessageTs}`);
+    expect(receiveToken).toBe(`T01:C123:${initialMessageTs}`);
 
     // Now simulate Slack delivering an `app_mention` reply threaded
     // under the anchor card. The inbound dispatch path builds the

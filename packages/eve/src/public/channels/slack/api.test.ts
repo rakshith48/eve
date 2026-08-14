@@ -2,13 +2,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Card, CardText } from "#compiled/chat/index.js";
 import { decodeSlackApiBody } from "#public/channels/slack/api-encoding.js";
-import { buildSlackBinding, callSlackApi } from "#public/channels/slack/api.js";
+import {
+  buildSlackBinding,
+  callSlackApi,
+  resolveSlackBotToken,
+  slackContinuationToken,
+} from "#public/channels/slack/api.js";
 
 interface FetchCall {
   url: string;
   body: unknown;
   contentType: string | null;
 }
+
+describe("workspace-scoped Slack identity", () => {
+  it("always passes context to function-shaped bot token resolvers", async () => {
+    const resolver = ({ teamId }: { teamId?: string } = {}) =>
+      teamId === "T02" ? "xoxb-two" : "xoxb-missing";
+
+    const token = await (resolveSlackBotToken as any)(resolver, { teamId: "T02" });
+
+    expect(token).toBe("xoxb-two");
+  });
+
+  it("includes the workspace in continuation tokens when known", () => {
+    expect((slackContinuationToken as any)("C01", "1700000000.000001", "T02")).toBe(
+      "T02:C01:1700000000.000001",
+    );
+  });
+});
 
 function buildFetchMock(
   threadMessages: readonly Record<string, unknown>[] = [

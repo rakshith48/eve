@@ -154,8 +154,9 @@ export type ChannelAdapter<TCtx extends ChannelAdapterContext<any> = ChannelAdap
    * model provider (e.g. public images). Return bytes or
    * {@link FetchFileResult} to stage the file to the sandbox.
    *
-   * Credentials should be captured in the closure at channel
-   * construction time.
+   * Static credentials should be captured in the closure at channel
+   * construction time. Per-session identity is available through the optional
+   * fetch context.
    */
   readonly fetchFile?: FetchFileFunction;
 

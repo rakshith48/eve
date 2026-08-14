@@ -208,6 +208,24 @@ describe("createSlackFetchFile", () => {
     });
   });
 
+  it("resolves private files with the current session's workspace", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(new Uint8Array([0]), { status: 200 }));
+    const tokenFn = vi.fn(({ teamId } = {}) =>
+      teamId === "T02" ? "xoxb-team-two" : "xoxb-missing",
+    );
+    const fetchFile = createSlackFetchFile({ botToken: tokenFn as any });
+
+    await (fetchFile as any)("https://files.slack.com/x", { state: { teamId: "T02" } });
+
+    expect(tokenFn).toHaveBeenCalledWith({ teamId: "T02" });
+    const [, init] = fetchSpy.mock.calls[0]!;
+    expect((init as RequestInit | undefined)?.headers).toEqual({
+      authorization: "Bearer xoxb-team-two",
+    });
+  });
+
   it.each([
     "https://example.com/not-slack.png",
     "https://files.slack.com.example.com/not-slack.png",

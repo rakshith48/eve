@@ -245,6 +245,7 @@ export function formatInputRequestFallbackText(request: InputRequest): string {
 export interface HitlFreeformModalMetadata {
   readonly continuationToken: string;
   readonly channelId: string;
+  readonly teamId?: string;
   readonly threadTs: string;
   readonly messageTs: string;
   readonly requestId: string;

@@ -373,7 +373,11 @@ export async function handleInteractionPost(
     return ack;
   }
 
-  const continuationToken = slackContinuationToken(interaction.channelId, interaction.threadTs);
+  const continuationToken = slackContinuationToken(
+    interaction.channelId,
+    interaction.threadTs,
+    interaction.teamId,
+  );
   const inputResponses = interaction.actions
     .map(deriveHitlResponse)
     .filter((r): r is { requestId: string; optionId: string } => r !== null);
@@ -481,8 +485,10 @@ async function openFreeformModal(input: {
     continuationToken: slackContinuationToken(
       input.interaction.channelId,
       input.interaction.threadTs,
+      input.interaction.teamId,
     ),
     channelId: input.interaction.channelId,
+    teamId: input.interaction.teamId,
     threadTs: input.interaction.threadTs,
     messageTs,
     requestId,
@@ -490,7 +496,11 @@ async function openFreeformModal(input: {
 
   const promptText = readPromptTextFromBlocks(input.interaction.messageBlocks);
   const view = buildFreeformModalView({ metadata, prompt: promptText });
-  const token = await resolveSlackBotToken(input.deps.config.credentials?.botToken);
+  const token = await resolveSlackBotToken(input.deps.config.credentials?.botToken, {
+    teamId: input.interaction.teamId,
+    channelId: input.interaction.channelId,
+    threadTs: input.interaction.threadTs,
+  });
 
   const response = await fetch("https://slack.com/api/views.open", {
     method: "POST",
@@ -546,11 +556,16 @@ async function handleViewSubmission(
   // user object in modern payloads but not guaranteed in all examples.
   const user = payload.user;
   const triggeringUserId = payload.userId;
-  const teamId = user?.teamId ?? payload.teamId ?? null;
+  const teamId = user?.teamId ?? payload.teamId ?? metadata.teamId ?? null;
+  const continuationToken = slackContinuationToken(
+    metadata.channelId,
+    metadata.threadTs,
+    teamId ?? undefined,
+  );
 
   ctx.waitUntil(
     ctx
-      .from(metadata.continuationToken)
+      .from(continuationToken)
       .respond([{ requestId: metadata.requestId, text }], {
         auth: buildSlackAuthContext({
           channelId: metadata.channelId,
@@ -563,6 +578,8 @@ async function handleViewSubmission(
       .then(() =>
         updateAnsweredFreeformCard({
           channelId: metadata.channelId,
+          teamId: teamId ?? undefined,
+          threadTs: metadata.threadTs,
           messageTs: metadata.messageTs,
           answerLabel: text,
           userId: triggeringUserId ?? undefined,
@@ -594,7 +611,11 @@ async function updateAnsweredHitlCard(
     userId: hitlAction.user.id,
   });
 
-  const token = await resolveSlackBotToken(deps.config.credentials?.botToken);
+  const token = await resolveSlackBotToken(deps.config.credentials?.botToken, {
+    teamId: interaction.teamId,
+    channelId: interaction.channelId,
+    threadTs: interaction.threadTs,
+  });
   const response = await fetch("https://slack.com/api/chat.update", {
     method: "POST",
     headers: {
@@ -615,6 +636,8 @@ async function updateAnsweredHitlCard(
 
 async function updateAnsweredFreeformCard(input: {
   readonly channelId: string;
+  readonly teamId?: string;
+  readonly threadTs: string;
   readonly messageTs: string;
   readonly answerLabel: string;
   readonly userId?: string;
@@ -625,7 +648,11 @@ async function updateAnsweredFreeformCard(input: {
     answerLabel: input.answerLabel,
     userId: input.userId,
   });
-  const token = await resolveSlackBotToken(input.deps.config.credentials?.botToken);
+  const token = await resolveSlackBotToken(input.deps.config.credentials?.botToken, {
+    teamId: input.teamId,
+    channelId: input.channelId,
+    threadTs: input.threadTs,
+  });
   const response = await fetch("https://slack.com/api/chat.update", {
     method: "POST",
     headers: {
