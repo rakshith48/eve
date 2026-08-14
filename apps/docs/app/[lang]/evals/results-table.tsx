@@ -24,10 +24,10 @@ export const ResultsTable = ({ rows }: { rows: BenchmarkRow[] }) => {
           <tr>
             <HeaderCell>Model</HeaderCell>
             <HeaderCell>Agent</HeaderCell>
-            <HeaderCell align="right">Avg duration</HeaderCell>
-            <HeaderCell align="right">Baseline</HeaderCell>
-            <HeaderCell align="right">With eve guidance *</HeaderCell>
-            <HeaderCell align="right">Change</HeaderCell>
+            <HeaderCell align="right">Avg Duration</HeaderCell>
+            <HeaderCell align="right">Avg List Cost</HeaderCell>
+            <HeaderCell align="right">Success Rate</HeaderCell>
+            <HeaderCell align="right">Success Rate with AGENTS.md *</HeaderCell>
           </tr>
         </thead>
         <tbody>
@@ -54,9 +54,11 @@ export const ResultsTable = ({ rows }: { rows: BenchmarkRow[] }) => {
                   </Cell>
                   <Cell>{row.harness}</Cell>
                   <Cell align="right">{formatDuration(row.averageDurationMs)}</Cell>
+                  <Cell align="right">
+                    <NotAvailable />
+                  </Cell>
                   <Cell align="right">{formatRate(row.baselineSuccessRate)}</Cell>
                   <Cell align="right">{formatRate(row.guidedSuccessRate)}</Cell>
-                  <Cell align="right">{formatDelta(row.delta)}</Cell>
                 </tr>
                 {isExpanded ? (
                   <tr className="border-t border-gray-400">
@@ -66,9 +68,9 @@ export const ResultsTable = ({ rows }: { rows: BenchmarkRow[] }) => {
                           <thead className="bg-gray-100 text-gray-800">
                             <tr>
                               <HeaderCell>Evaluation</HeaderCell>
-                              <HeaderCell align="right">Baseline</HeaderCell>
-                              <HeaderCell align="right">eve guidance</HeaderCell>
-                              <HeaderCell align="right">Avg duration</HeaderCell>
+                              <HeaderCell align="right">Avg Duration</HeaderCell>
+                              <HeaderCell align="right">Success Rate</HeaderCell>
+                              <HeaderCell align="right">Success Rate with AGENTS.md</HeaderCell>
                             </tr>
                           </thead>
                           <tbody>
@@ -76,13 +78,13 @@ export const ResultsTable = ({ rows }: { rows: BenchmarkRow[] }) => {
                               <tr className="border-t border-gray-400" key={benchmarkCase.caseId}>
                                 <Cell>{benchmarkCase.caseId}</Cell>
                                 <Cell align="right">
+                                  {formatDuration(benchmarkCase.averageDurationMs)}
+                                </Cell>
+                                <Cell align="right">
                                   {formatRate(benchmarkCase.baselineSuccessRate)}
                                 </Cell>
                                 <Cell align="right">
                                   {formatRate(benchmarkCase.guidedSuccessRate)}
-                                </Cell>
-                                <Cell align="right">
-                                  {formatDuration(benchmarkCase.averageDurationMs)}
                                 </Cell>
                               </tr>
                             ))}
@@ -138,10 +140,4 @@ function formatDuration(value: number | null): React.ReactNode {
 function formatRate(value: number | null): React.ReactNode {
   if (value === null) return <NotAvailable />;
   return `${Math.round(value)}%`;
-}
-
-function formatDelta(value: number | null): React.ReactNode {
-  if (value === null) return <NotAvailable />;
-  const rounded = Math.round(value);
-  return `${rounded > 0 ? "+" : ""}${rounded} pp`;
 }
