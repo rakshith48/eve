@@ -68,9 +68,14 @@ Inbound files are off by default. Opt in to allow personal-scope downloads and p
 
 ```ts
 export default teamsChannel({
-  files: { enabled: true, allowedHosts: ["contoso.sharepoint.com"] },
+  files: {
+    enabled: true,
+    allowedHosts: ["smba.trafficmanager.net", "contoso.sharepoint.com"],
+  },
 });
 ```
+
+eve authenticates downloads from Microsoft Bot Connector hosts with your bot credentials. Downloads from other allowlisted hosts remain unauthenticated. If a download fails, eve replaces that attachment with an unreadable-file note and continues the message turn.
 
 ## What to read next
 

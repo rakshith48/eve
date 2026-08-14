@@ -297,7 +297,7 @@ describe("stageAttachmentsToSandbox (integration)", () => {
     expect(sandbox.writes).toHaveLength(0);
   });
 
-  it("wraps uncategorized fetchFile throws as resolver-threw", async () => {
+  it("drops a file whose fetchFile resolver throws and continues with message text", async () => {
     const upstream = new Error("boom");
     const adapter: ChannelAdapter<any> = {
       async fetchFile() {
@@ -309,22 +309,28 @@ describe("stageAttachmentsToSandbox (integration)", () => {
     const sandbox = mockSandbox({ id: "sbx_threw" });
     const runtime = createTestRuntime();
     const content: UserContent = [
+      { text: "please inspect this", type: "text" },
       {
-        data: new URL("https://example.com/a.bin"),
+        data: new URL("https://example.com/a.bin?sig=SECRET"),
         filename: "a.bin",
         mediaType: "application/octet-stream",
         type: "file",
       },
     ];
 
-    await expect(
-      runtime.runAsSession({ channel: adapter, sandbox }, async () =>
-        stageAttachmentsToSandbox(content),
-      ),
-    ).rejects.toMatchObject({ cause: upstream, kind: "resolver-threw" });
+    const staged = (await runtime.runAsSession({ channel: adapter, sandbox }, async () =>
+      stageAttachmentsToSandbox(content),
+    )) as UserContent;
+
+    expect(staged).toEqual([
+      { text: "please inspect this", type: "text" },
+      { text: "Attachment a.bin could not be retrieved.", type: "text" },
+    ]);
+    expect(JSON.stringify(staged)).not.toContain("SECRET");
+    expect(sandbox.writes).toHaveLength(0);
   });
 
-  it("propagates EveAttachmentError from fetchFile unchanged", async () => {
+  it("drops a file for a categorized fetchFile failure without dropping sibling files", async () => {
     const resolverError = new EveAttachmentError({
       adapterKind: "custom-channel",
       kind: "resolver-threw",
@@ -346,13 +352,22 @@ describe("stageAttachmentsToSandbox (integration)", () => {
         mediaType: "application/octet-stream",
         type: "file",
       },
+      {
+        data: Buffer.from("sibling bytes"),
+        filename: "sibling.txt",
+        mediaType: "text/plain",
+        type: "file",
+      },
     ];
 
-    await expect(
-      runtime.runAsSession({ channel: adapter, sandbox }, async () =>
-        stageAttachmentsToSandbox(content),
-      ),
-    ).rejects.toBe(resolverError);
+    const staged = (await runtime.runAsSession({ channel: adapter, sandbox }, async () =>
+      stageAttachmentsToSandbox(content),
+    )) as UserContent;
+
+    expect(staged[0]).toEqual({ text: "Attachment a.bin could not be retrieved.", type: "text" });
+    const sibling = staged[1] as FilePart;
+    expect(isSandboxRefUrl(sibling.data)).toBe(true);
+    expect(sandbox.writes).toHaveLength(1);
   });
 
   it("works alongside non-file parts in the same user message", async () => {
